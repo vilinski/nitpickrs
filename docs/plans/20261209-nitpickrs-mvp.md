@@ -16,8 +16,26 @@ later.
 
 ## Decisions (from the brainstorm)
 - **Rust CLI + static HTML.** Vanilla JS in the page, about 10-15 KB. No WASM.
-- **Display:** ngterm overlay first (`ngtermctl session overlay open --html`). A bb plugin follows.
+- **Display:** agterm or ngterm overlay first (`agtermctl session overlay open --html` or
+  `ngtermctl session overlay open --html`). A bb plugin follows.
   The presenter sits behind one trait so a local HTTP server or a native window can be added.
+- **agterm and ngterm (R-1):** both terminals have the same overlay subcommands, options,
+  `--block` exit codes (0, 2, 1) and result JSON `{pageID, outcome, value}` (checked 2026-12-09).
+  Only 4 names differ:
+
+  | | agterm | ngterm |
+  |---|---|---|
+  | command | `agtermctl` | `ngtermctl` |
+  | environment | `AGTERM_ENABLED`, `AGTERM_SESSION_ID` | `NGTERM_ENABLED`, `NGTERM_SESSION_ID` |
+  | page object | `window.agterm` | `window.ngterm` |
+  | HTML attribute | `data-agterm` | `data-ngterm` |
+
+  One presenter uses a name table for both. Detection tries agterm first, then ngterm.
+  The page uses the page object that exists.
+- **Waiting (R-1):** `nitpickrs ask` does not use `--block`, because a coding agent's shell call
+  ends after about 2 minutes. It opens the page, polls the result until `--timeout`, and else
+  returns `pending` with the page id. `nitpickrs wait PAGE_ID` fetches the answer later.
+- **License (R-1):** `MIT OR Apache-2.0`.
 - **Mermaid:** `mermaid-rs-renderer` (crate, SVG output, no browser). Fallback: the agent writes
   inline SVG with `data-id` attributes.
 - **Name:** crate and binary `nitpickrs`. Free on crates.io and npm on 2026-12-08. GitHub not checked.
@@ -52,7 +70,16 @@ ask: Which store for sessions?
 - Postgres table | no new service
 ````
 Plan review takes a plain `.md` file. Diagrams use fenced ` ```mermaid ` blocks.
-Exact syntax is decided in step 3.
+
+Ask syntax (decided in step 3, R-1):
+- One question per file.
+- Frontmatter between two `---` lines, only `key: value` lines.
+  `ask:` (required) is the question. `multi: true` allows more than one option (default `false`).
+- An option is a line that starts with `- ` at column 0: `- Label` or `- Label | subtitle`.
+  A `*` directly before the label marks the recommended option.
+- Indented lines below an option: `+ text` is a pro, `- text` is a con.
+- The option id is the slug of the label: lowercase ASCII letters and digits, other runs become `-`.
+- Every page has a free note field.
 
 ## Output format (draft)
 ```json
@@ -62,6 +89,15 @@ Exact syntax is decided in step 3.
 ```
 Locators are stable block ids (heading path plus paragraph index), not CSS paths.
 
+Ask output (R-1): `q1` is the key of the one question; `note` is left out when empty.
+```json
+{"status":"answered","a":{"q1":["redis"],"note":"only prod"}}
+{"status":"dismissed"}
+{"status":"pending","page":"PAGE_ID"}
+```
+Exit codes: 0 answered, 2 dismissed, 3 no terminal found or overlay slot taken,
+4 still pending, 1 any other error.
+
 ## Steps
 
 ### 1. Spike: Mermaid node ids
@@ -70,14 +106,19 @@ edges carry stable ids or labels in the SVG. If not, map nodes by label text, or
 crate output. Result decides how diagram annotation works.
 
 ### 2. Spike: overlay round trip
-Open a static HTML page with `ngtermctl session overlay open --html --js --block`. Submit a
-JSON value with `ngterm.request('session.overlay.submit', ...)`. Confirm exit codes for answer,
-dismiss and slot-taken. Measure start-to-visible time.
+Open a static HTML page with `agtermctl` or `ngtermctl session overlay open --html --js --block`.
+Submit a JSON value with `agterm.request` or `ngterm.request('session.overlay.submit', ...)`.
+Confirm exit codes for answer, dismiss and slot-taken. Measure start-to-visible time.
+Status (R-1): not built as a spike; the help of `agtermctl` and the owner's check on 2026-12-09
+answer the protocol questions, and the MVP polls instead of `--block`.
 
 ### 3. MVP: ask
 Parser for the input format, page template, option cards (label, subtitle, pros, cons,
-recommended), single and multi select, free note. `nitpickrs ask FILE`. Presenter trait with
-the ngterm presenter. Tests: parser, page golden file, answer JSON.
+recommended), single and multi select, free note.
+`nitpickrs ask FILE [--timeout SECS]` and `nitpickrs wait PAGE_ID [--timeout SECS]`
+(default 90 seconds). Presenter trait with one terminal presenter for agterm and ngterm.
+Tests: parser, page golden file, answer JSON, name table of both terminals.
+No test needs a terminal. R-1 builds only this step; steps 1, 2 and 4 to 7 stay open.
 
 ### 4. Plan review
 Render markdown with `pulldown-cmark`. Give every block a stable id. JS: click a block or select
@@ -108,7 +149,5 @@ WASM, live Mermaid editing, Excalidraw whiteboards, sliders and charts, a second
 (HTTP or native window), a web gallery.
 
 ## Open questions
-- Input syntax details (step 3).
 - Does bb need an HTTP presenter instead of a plugin-owned view?
-- License: MIT or Apache-2.0 (suggest the Rust standard dual license).
 - Do not copy Huddle code. Its license is unknown.
