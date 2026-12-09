@@ -3,10 +3,9 @@
 //! Both terminals have the same overlay subcommands, so one name table covers both.
 //! The presenter does not use `--block`: it opens the page and the caller polls the result.
 
-use std::fmt;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -15,9 +14,13 @@ use serde::Deserialize;
 /// The names that differ between agterm and ngterm.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Terminal {
+    /// The name of the terminal for messages.
     pub name: &'static str,
+    /// The control program on `PATH`.
     pub command: &'static str,
+    /// The variable that is `1` inside a session of the terminal.
     pub enabled_var: &'static str,
+    /// The variable with the id of the current session.
     pub session_var: &'static str,
 }
 
@@ -54,45 +57,50 @@ pub fn detect(lookup: impl Fn(&str) -> Option<String>) -> Option<(&'static Termi
 /// The state of a page in the overlay.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageState {
+    /// The page waits for the human.
     Open,
+    /// The page submitted this value.
     Submitted(String),
+    /// The human closed the page without an answer.
     Dismissed,
 }
 
 /// Why a page could not be shown or read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PresentError {
     /// No terminal, no command or the overlay slot is taken (exit 3).
+    #[error("{0}")]
     Unavailable(String),
     /// Any other failure (exit 1).
+    #[error("{0}")]
     Failed(String),
 }
 
 impl PresentError {
     /// Process exit code: 3 for unavailable, 1 for failed.
-    pub fn exit_code(&self) -> i32 {
+    #[must_use]
+    pub const fn exit_code(&self) -> u8 {
         match self {
-            PresentError::Unavailable(_) => 3,
-            PresentError::Failed(_) => 1,
+            Self::Unavailable(_) => 3,
+            Self::Failed(_) => 1,
         }
     }
 }
-
-impl fmt::Display for PresentError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            PresentError::Unavailable(m) | PresentError::Failed(m) => f.write_str(m),
-        }
-    }
-}
-
-impl std::error::Error for PresentError {}
 
 /// Shows a page and reads its state.
 pub trait Presenter {
     /// Opens the page and returns the page id.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PresentError::Unavailable`] when no overlay can be shown now,
+    /// and [`PresentError::Failed`] for any other failure.
     fn open(&mut self, html: &str) -> Result<String, PresentError>;
     /// Reads the state of the page.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PresentError`] when the terminal cannot report the state of the page.
     fn poll(&mut self, page: &str) -> Result<PageState, PresentError>;
     /// Removes the temp files of the page. Best effort, never fails.
     fn close(&mut self, page: &str);
@@ -101,13 +109,21 @@ pub trait Presenter {
 /// The output of one finished command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunOutput {
+    /// True when the exit code is 0.
     pub success: bool,
+    /// The standard output as text.
     pub stdout: String,
+    /// The standard error as text.
     pub stderr: String,
 }
 
 /// Runs an external program.
 pub trait Runner {
+    /// Runs `program` with `args` and waits for its end.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error when the program cannot be started.
     fn run(&self, program: &str, args: &[String]) -> io::Result<RunOutput>;
 }
 
@@ -142,6 +158,9 @@ pub struct TerminalPresenter<R: Runner> {
 }
 
 impl TerminalPresenter<SystemRunner> {
+    /// A presenter for `session` that runs the real control program
+    /// and keeps its pages in the temp directory of the system.
+    #[must_use]
     pub fn new(terminal: &'static Terminal, session: String) -> Self {
         Self::with_runner(terminal, session, SystemRunner, std::env::temp_dir())
     }
@@ -186,7 +205,8 @@ fn failure_text<T>(reply: Option<&Reply<T>>, out: &RunOutput) -> String {
 }
 
 impl<R: Runner> TerminalPresenter<R> {
-    pub fn with_runner(
+    /// A presenter with its own runner and temp directory, for tests.
+    pub const fn with_runner(
         terminal: &'static Terminal,
         session: String,
         runner: R,
@@ -200,8 +220,8 @@ impl<R: Runner> TerminalPresenter<R> {
         }
     }
 
-    fn run(&self, args: Vec<String>) -> Result<RunOutput, PresentError> {
-        self.runner.run(self.terminal.command, &args).map_err(|e| {
+    fn run(&self, args: &[String]) -> Result<RunOutput, PresentError> {
+        self.runner.run(self.terminal.command, args).map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
                 PresentError::Unavailable(format!("command `{}` not found", self.terminal.command))
             } else {
@@ -211,7 +231,7 @@ impl<R: Runner> TerminalPresenter<R> {
     }
 
     /// Runs `overlay open` and reads the page id from its output.
-    fn open_overlay(&self, file: &std::path::Path) -> Result<String, PresentError> {
+    fn open_overlay(&self, file: &Path) -> Result<String, PresentError> {
         let args = vec![
             "session".to_string(),
             "overlay".into(),
@@ -227,7 +247,7 @@ impl<R: Runner> TerminalPresenter<R> {
             "--target".into(),
             self.session.clone(),
         ];
-        let out = self.run(args)?;
+        let out = self.run(&args)?;
         // With `--json` an error is printed as JSON on stdout, so read stdout whatever
         // the exit code is.
         let reply = serde_json::from_str::<Reply<OpenResult>>(out.stdout.trim());
@@ -311,7 +331,7 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
             "--target".into(),
             self.session.clone(),
         ];
-        let out = self.run(args)?;
+        let out = self.run(&args)?;
         let reply = serde_json::from_str::<Reply<PollResult>>(out.stdout.trim());
         let outcome = match &reply {
             Ok(r) if r.ok != Some(false) => r.result.as_ref().map(|r| &r.page_outcome),
@@ -455,6 +475,10 @@ mod tests {
         }
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the fake runner queues `io::Result` values"
+    )]
     fn ok(stdout: &str) -> io::Result<RunOutput> {
         Ok(RunOutput {
             success: true,
@@ -463,6 +487,10 @@ mod tests {
         })
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the fake runner queues `io::Result` values"
+    )]
     fn fail(stderr: &str) -> io::Result<RunOutput> {
         Ok(RunOutput {
             success: false,
@@ -472,6 +500,10 @@ mod tests {
     }
 
     /// A non-zero exit with a JSON reply on stdout, as `--json` prints it.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the fake runner queues `io::Result` values"
+    )]
     fn exit_with(stdout: &str) -> io::Result<RunOutput> {
         Ok(RunOutput {
             success: false,
@@ -580,7 +612,7 @@ mod tests {
             let e = presenter(&f, &root).open("x").unwrap_err();
             assert!(matches!(e, PresentError::Unavailable(_)), "{e:?}");
             assert!(e.to_string().contains("overlay slot"));
-            assert!(root.entries().is_empty());
+            assert_eq!(root.entries(), [] as [String; 0]);
         }
     }
 
@@ -590,7 +622,7 @@ mod tests {
         let f = FakeRunner::new(vec![fail("boom")]);
         let e = presenter(&f, &root).open("x").unwrap_err();
         assert!(matches!(&e, PresentError::Failed(m) if m.contains("boom")));
-        assert!(root.entries().is_empty());
+        assert_eq!(root.entries(), [] as [String; 0]);
     }
 
     #[test]
@@ -602,7 +634,7 @@ mod tests {
         let e = presenter(&f, &root).open("x").unwrap_err();
         assert!(matches!(e, PresentError::Unavailable(_)), "{e:?}");
         assert_eq!(e.exit_code(), 3);
-        assert!(root.entries().is_empty());
+        assert_eq!(root.entries(), [] as [String; 0]);
     }
 
     #[test]
@@ -611,7 +643,7 @@ mod tests {
         let f = FakeRunner::new(vec![ok(r#"{"error":"no such session","ok":false}"#)]);
         let e = presenter(&f, &root).open("x").unwrap_err();
         assert!(matches!(&e, PresentError::Failed(m) if m.contains("no such session")));
-        assert!(root.entries().is_empty());
+        assert_eq!(root.entries(), [] as [String; 0]);
     }
 
     #[test]
@@ -620,7 +652,7 @@ mod tests {
         let f = FakeRunner::new(vec![ok(r#"{"pageID":"p1"}"#)]);
         let e = presenter(&f, &root).open("x").unwrap_err();
         assert!(matches!(e, PresentError::Failed(_)));
-        assert!(root.entries().is_empty());
+        assert_eq!(root.entries(), [] as [String; 0]);
     }
 
     #[test]
@@ -629,7 +661,7 @@ mod tests {
         let f = FakeRunner::new(vec![ok("not json")]);
         let e = presenter(&f, &root).open("x").unwrap_err();
         assert!(matches!(e, PresentError::Failed(_)));
-        assert!(root.entries().is_empty());
+        assert_eq!(root.entries(), [] as [String; 0]);
     }
 
     #[test]
@@ -638,7 +670,7 @@ mod tests {
         let f = FakeRunner::new(vec![Err(io::Error::from(io::ErrorKind::NotFound))]);
         let e = presenter(&f, &root).open("x").unwrap_err();
         assert!(matches!(&e, PresentError::Unavailable(m) if m.contains("agtermctl")));
-        assert!(root.entries().is_empty());
+        assert_eq!(root.entries(), [] as [String; 0]);
     }
 
     #[test]

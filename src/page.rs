@@ -3,6 +3,8 @@
 //! The cards are built here in Rust. The page script only reads the form and submits it.
 //! The output is deterministic, so a golden file can pin it.
 
+use std::fmt::Write as _;
+
 use crate::question::{Choice, Question};
 
 const CSS: &str = include_str!("../assets/page.css");
@@ -24,28 +26,30 @@ fn escape(s: &str) -> String {
     out
 }
 
+// `write!` to a `String` cannot fail, so its result is dropped in this file.
 fn card(out: &mut String, c: &Choice, kind: &str, checked: bool) {
     out.push_str("<label class=\"card\">");
     let checked = if checked { " checked" } else { "" };
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "<input type=\"{kind}\" name=\"q1\" value=\"{}\"{checked}>",
         escape(&c.id)
-    ));
-    out.push_str(&format!("<span class=\"label\">{}", escape(&c.label)));
+    );
+    let _ = write!(out, "<span class=\"label\">{}", escape(&c.label));
     if c.recommended {
         out.push_str("<span class=\"badge\">Recommended</span>");
     }
     out.push_str("</span>");
     if let Some(sub) = &c.subtitle {
-        out.push_str(&format!("<span class=\"sub\">{}</span>", escape(sub)));
+        let _ = write!(out, "<span class=\"sub\">{}</span>", escape(sub));
     }
     if !c.pros.is_empty() || !c.cons.is_empty() {
         out.push_str("<ul class=\"pc\">");
         for p in &c.pros {
-            out.push_str(&format!("<li class=\"pro\">{}</li>", escape(p)));
+            let _ = write!(out, "<li class=\"pro\">{}</li>", escape(p));
         }
         for p in &c.cons {
-            out.push_str(&format!("<li class=\"con\">{}</li>", escape(p)));
+            let _ = write!(out, "<li class=\"con\">{}</li>", escape(p));
         }
         out.push_str("</ul>");
     }
@@ -53,16 +57,15 @@ fn card(out: &mut String, c: &Choice, kind: &str, checked: bool) {
 }
 
 /// Renders the page for one question.
+#[must_use]
 pub fn render(q: &Question) -> String {
     let kind = if q.multi { "checkbox" } else { "radio" };
     let mut out = String::new();
     out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
-    out.push_str(&format!("<title>{}</title>\n", escape(&q.ask)));
-    out.push_str(&format!(
-        "<style>\n{CSS}</style>\n</head>\n<body>\n<main>\n"
-    ));
-    out.push_str(&format!("<h1>{}</h1>\n", escape(&q.ask)));
+    let _ = writeln!(out, "<title>{}</title>", escape(&q.ask));
+    let _ = write!(out, "<style>\n{CSS}</style>\n</head>\n<body>\n<main>\n");
+    let _ = writeln!(out, "<h1>{}</h1>", escape(&q.ask));
     // Multi select preselects every recommended option. Single select preselects only the first.
     let first_recommended = q.options.iter().position(|c| c.recommended);
     for (idx, c) in q.options.iter().enumerate() {
@@ -77,7 +80,7 @@ pub fn render(q: &Question) -> String {
     out.push_str("<textarea id=\"note\" rows=\"3\"></textarea>\n");
     out.push_str("<button id=\"send\" type=\"button\" disabled>Send</button>\n");
     out.push_str("<div id=\"err\" role=\"alert\"></div>\n</main>\n");
-    out.push_str(&format!("<script>\n{JS}</script>\n</body>\n</html>\n"));
+    let _ = write!(out, "<script>\n{JS}</script>\n</body>\n</html>\n");
     out
 }
 

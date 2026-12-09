@@ -3,16 +3,42 @@
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use crate::answer::{Outcome, parse_submitted};
+use crate::answer::{AnswerError, Outcome, parse_submitted};
 use crate::presenter::{PageState, PresentError, Presenter};
 
+/// Why `ask` or `wait` ended without an outcome.
+#[derive(Debug, thiserror::Error)]
+pub enum FlowError {
+    /// The page could not be shown or read.
+    #[error(transparent)]
+    Present(#[from] PresentError),
+    /// The page submitted a value that is not a valid answer.
+    #[error(transparent)]
+    Answer(#[from] AnswerError),
+}
+
+impl FlowError {
+    /// Process exit code: the code of the presenter error, or 1 for an invalid answer.
+    #[must_use]
+    pub const fn exit_code(&self) -> u8 {
+        match self {
+            Self::Present(e) => e.exit_code(),
+            Self::Answer(_) => 1,
+        }
+    }
+}
+
 /// Opens the page and waits for the answer.
+///
+/// # Errors
+///
+/// Returns [`FlowError`] when the page cannot be opened or read, or when its answer is invalid.
 pub fn ask(
-    p: &mut dyn Presenter,
+    p: &mut impl Presenter,
     html: &str,
     timeout: Duration,
     interval: Duration,
-) -> Result<Outcome, PresentError> {
+) -> Result<Outcome, FlowError> {
     let page = p.open(html)?;
     wait_page(p, &page, timeout, interval)
 }
@@ -21,20 +47,23 @@ pub fn ask(
 ///
 /// A final outcome (answered or dismissed) closes the page.
 /// `Pending` leaves the page open for a later `wait`.
+///
+/// # Errors
+///
+/// Returns [`FlowError`] when the page cannot be read, or when its answer is invalid.
 pub fn wait_page(
-    p: &mut dyn Presenter,
+    p: &mut impl Presenter,
     page: &str,
     timeout: Duration,
     interval: Duration,
-) -> Result<Outcome, PresentError> {
+) -> Result<Outcome, FlowError> {
     let start = Instant::now();
     loop {
         match p.poll(page)? {
             PageState::Submitted(value) => {
-                let answer =
-                    parse_submitted(&value).map_err(|e| PresentError::Failed(e.to_string()));
+                let answer = parse_submitted(&value);
                 p.close(page);
-                return answer.map(Outcome::Answered);
+                return Ok(Outcome::Answered { a: answer? });
             }
             PageState::Dismissed => {
                 p.close(page);
@@ -99,7 +128,7 @@ mod tests {
             PageState::Submitted(r#"{"q1":["redis"],"note":"n"}"#.into()),
         ]);
         let o = ask(&mut f, "<html>", LONG, NONE).unwrap();
-        let Outcome::Answered(a) = o else {
+        let Outcome::Answered { a } = o else {
             panic!("{o:?}")
         };
         assert_eq!(a.q1, vec!["redis"]);
@@ -134,7 +163,7 @@ mod tests {
     fn answer_at_timeout_zero_is_still_seen() {
         let mut f = Fake::new(vec![PageState::Submitted(r#"{"q1":[]}"#.into())]);
         let o = wait_page(&mut f, "p1", NONE, NONE).unwrap();
-        assert!(matches!(o, Outcome::Answered(_)));
+        assert!(matches!(o, Outcome::Answered { .. }));
         assert_eq!(closes(&f), 1);
     }
 
@@ -142,7 +171,8 @@ mod tests {
     fn invalid_submitted_value_is_failed_and_closes() {
         let mut f = Fake::new(vec![PageState::Submitted("not json".into())]);
         let e = wait_page(&mut f, "p1", LONG, NONE).unwrap_err();
-        assert!(matches!(e, PresentError::Failed(_)));
+        assert!(matches!(e, FlowError::Answer(_)));
+        assert_eq!(e.exit_code(), 1);
         assert_eq!(closes(&f), 1);
     }
 
@@ -159,6 +189,10 @@ mod tests {
             fn close(&mut self, _: &str) {}
         }
         let e = ask(&mut Bad, "x", NONE, NONE).unwrap_err();
-        assert_eq!(e, PresentError::Unavailable("taken".into()));
+        assert!(matches!(
+            &e,
+            FlowError::Present(PresentError::Unavailable(m)) if m == "taken"
+        ));
+        assert_eq!(e.exit_code(), 3);
     }
 }

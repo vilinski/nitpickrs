@@ -1,3 +1,5 @@
+//! Tests of the rendered `ask` page.
+
 use std::path::PathBuf;
 
 use nitpickrs::page::render;

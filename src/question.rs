@@ -5,31 +5,42 @@
 //! Indented `+ ` and `- ` lines below an option are its pros and cons.
 
 use std::collections::HashMap;
-use std::fmt;
 
 /// One question with its options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
+    /// The question text.
     pub ask: String,
+    /// True when the human may select several options.
     pub multi: bool,
+    /// The options, in file order. Never empty.
     pub options: Vec<Choice>,
 }
 
 /// One option of a question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
+    /// The id in the answer JSON, built from the label with [`slug`]. Unique in a question.
     pub id: String,
+    /// The label on the card.
     pub label: String,
+    /// The grey line below the label.
     pub subtitle: Option<String>,
+    /// True when the label starts with `*`.
     pub recommended: bool,
+    /// The reasons for this option.
     pub pros: Vec<String>,
+    /// The reasons against this option.
     pub cons: Vec<String>,
 }
 
 /// A parse error with the 1-based line where the problem is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("line {line}: {message}")]
 pub struct ParseError {
+    /// The 1-based line number.
     pub line: usize,
+    /// What is wrong on that line.
     pub message: String,
 }
 
@@ -42,19 +53,12 @@ impl ParseError {
     }
 }
 
-impl fmt::Display for ParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "line {}: {}", self.line, self.message)
-    }
-}
-
-impl std::error::Error for ParseError {}
-
 /// Builds the option id from a label.
 ///
 /// Unicode letters and digits stay, in lowercase.
 /// Every run of other characters becomes one `-`.
 /// A `-` at the start or end is dropped.
+#[must_use]
 pub fn slug(s: &str) -> String {
     let mut out = String::new();
     let mut gap = false;
@@ -73,6 +77,10 @@ pub fn slug(s: &str) -> String {
 }
 
 /// Parses the text of a question file.
+///
+/// # Errors
+///
+/// Returns [`ParseError`] with the line of the first problem in the file.
 pub fn parse(src: &str) -> Result<Question, ParseError> {
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     let lines: Vec<(usize, &str)> = src
@@ -234,7 +242,7 @@ mod tests {
     }
 
     fn strings(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
+        items.iter().map(ToString::to_string).collect()
     }
 
     #[test]
@@ -265,8 +273,8 @@ mod tests {
         assert_eq!(pg.label, "Postgres table");
         assert_eq!(pg.subtitle.as_deref(), Some("no new service"));
         assert!(!pg.recommended);
-        assert!(pg.pros.is_empty());
-        assert!(pg.cons.is_empty());
+        assert_eq!(pg.pros, [] as [String; 0]);
+        assert_eq!(pg.cons, [] as [String; 0]);
     }
 
     #[test]

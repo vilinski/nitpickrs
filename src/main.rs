@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use nitpickrs::answer::Outcome;
-use nitpickrs::flow;
-use nitpickrs::presenter::{self, PresentError, TerminalPresenter};
+use nitpickrs::flow::{self, FlowError};
+use nitpickrs::presenter::{self, TerminalPresenter};
 use nitpickrs::{page, question};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
@@ -53,10 +53,9 @@ impl Failure {
     }
 }
 
-impl From<PresentError> for Failure {
-    fn from(e: PresentError) -> Self {
-        let code = e.exit_code() as u8;
-        Failure::new(format!("nitpickrs: {e}"), code)
+impl From<FlowError> for Failure {
+    fn from(e: FlowError) -> Self {
+        Self::new(format!("nitpickrs: {e}"), e.exit_code())
     }
 }
 
@@ -66,14 +65,18 @@ fn main() -> ExitCode {
         Err(err) => {
             // Clap would exit with 2 on a usage error, and 2 means "dismissed".
             let _ = err.print();
-            return ExitCode::from(if err.use_stderr() { 1 } else { 0 });
+            return ExitCode::from(u8::from(err.use_stderr()));
         }
     };
-    match run(cli.command) {
-        Ok(outcome) => {
-            println!("{}", outcome.to_json());
-            ExitCode::from(outcome.exit_code() as u8)
-        }
+    let printed = run(cli.command).and_then(|outcome| {
+        let json = outcome
+            .to_json()
+            .map_err(|e| Failure::new(format!("nitpickrs: cannot write the result: {e}"), 1))?;
+        println!("{json}");
+        Ok(outcome.exit_code())
+    });
+    match printed {
+        Ok(code) => ExitCode::from(code),
         Err(f) => {
             eprintln!("{}", f.message);
             ExitCode::from(f.code)

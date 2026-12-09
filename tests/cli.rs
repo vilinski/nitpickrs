@@ -26,7 +26,7 @@ fn text(b: &[u8]) -> String {
 fn valid_file_without_terminal_exits_3() {
     let o = nitpickrs(&["ask", &fixture("ask.md")]);
     assert_eq!(o.status.code(), Some(3));
-    assert!(o.stdout.is_empty());
+    assert_eq!(o.stdout, b"");
     assert!(text(&o.stderr).contains(
         "nitpickrs: no agterm or ngterm session found (AGTERM_SESSION_ID or NGTERM_SESSION_ID)"
     ));
@@ -36,7 +36,7 @@ fn valid_file_without_terminal_exits_3() {
 fn cyrillic_labels_are_accepted() {
     let o = nitpickrs(&["ask", &fixture("cyrillic.md")]);
     assert_eq!(o.status.code(), Some(3), "{}", text(&o.stderr));
-    assert!(o.stdout.is_empty());
+    assert_eq!(o.stdout, b"");
     assert!(!text(&o.stderr).contains("empty id"));
 }
 
@@ -44,7 +44,7 @@ fn cyrillic_labels_are_accepted() {
 fn invalid_file_exits_1_with_line_message() {
     let o = nitpickrs(&["ask", &fixture("bad.md")]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(o.stdout.is_empty());
+    assert_eq!(o.stdout, b"");
     assert!(text(&o.stderr).contains("line "), "{}", text(&o.stderr));
 }
 
@@ -52,7 +52,7 @@ fn invalid_file_exits_1_with_line_message() {
 fn missing_file_exits_1() {
     let o = nitpickrs(&["ask", &fixture("does-not-exist.md")]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(o.stdout.is_empty());
+    assert_eq!(o.stdout, b"");
     assert!(text(&o.stderr).contains("cannot read"));
 }
 
@@ -60,15 +60,15 @@ fn missing_file_exits_1() {
 fn ask_without_file_exits_1() {
     let o = nitpickrs(&["ask"]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(o.stdout.is_empty());
-    assert!(!o.stderr.is_empty());
+    assert_eq!(o.stdout, b"");
+    assert_ne!(o.stderr, b"");
 }
 
 #[test]
 fn wait_without_terminal_exits_3() {
     let o = nitpickrs(&["wait", "abc"]);
     assert_eq!(o.status.code(), Some(3));
-    assert!(o.stdout.is_empty());
+    assert_eq!(o.stdout, b"");
     assert!(text(&o.stderr).contains("no agterm or ngterm session found"));
 }
 
