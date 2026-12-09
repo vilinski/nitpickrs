@@ -61,7 +61,15 @@ impl From<PresentError> for Failure {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse().command) {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            // Clap would exit with 2 on a usage error, and 2 means "dismissed".
+            let _ = err.print();
+            return ExitCode::from(if err.use_stderr() { 1 } else { 0 });
+        }
+    };
+    match run(cli.command) {
         Ok(outcome) => {
             println!("{}", outcome.to_json());
             ExitCode::from(outcome.exit_code() as u8)

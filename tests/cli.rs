@@ -49,6 +49,14 @@ fn missing_file_exits_1() {
 }
 
 #[test]
+fn ask_without_file_exits_1() {
+    let o = nitpickrs(&["ask"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(o.stdout.is_empty());
+    assert!(!o.stderr.is_empty());
+}
+
+#[test]
 fn wait_without_terminal_exits_3() {
     let o = nitpickrs(&["wait", "abc"]);
     assert_eq!(o.status.code(), Some(3));
