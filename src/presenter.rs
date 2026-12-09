@@ -128,6 +128,10 @@ impl Runner for SystemRunner {
 const DIR_PREFIX: &str = "nitpickrs-";
 const PAGE_FILE: &str = "page.html";
 const ID_FILE: &str = "page-id";
+/// Size of the floating panel as a percentage of the pane.
+const PANEL_SIZE_PERCENT: &str = "60";
+/// 768 = the `main` max-width 720 in assets/page.css plus the body padding 2 x 24.
+const PANEL_WIDTH: &str = "768";
 
 /// A presenter that calls `agtermctl` or `ngtermctl`.
 pub struct TerminalPresenter<R: Runner> {
@@ -215,6 +219,10 @@ impl<R: Runner> TerminalPresenter<R> {
             "--html".into(),
             file.to_string_lossy().into_owned(),
             "--js".into(),
+            "--size-percent".into(),
+            PANEL_SIZE_PERCENT.into(),
+            "--width".into(),
+            PANEL_WIDTH.into(),
             "--json".into(),
             "--target".into(),
             self.session.clone(),
@@ -551,6 +559,10 @@ mod tests {
                 "--html".into(),
                 file.to_string_lossy().into_owned(),
                 "--js".into(),
+                "--size-percent".into(),
+                "60".into(),
+                "--width".into(),
+                "768".into(),
                 "--json".into(),
                 "--target".into(),
                 "sess1".into(),
