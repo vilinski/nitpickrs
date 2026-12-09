@@ -1,0 +1,164 @@
+//! The ask and wait flow: open a page, poll until the human answers or the time is up.
+
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use crate::answer::{Outcome, parse_submitted};
+use crate::presenter::{PageState, PresentError, Presenter};
+
+/// Opens the page and waits for the answer.
+pub fn ask(
+    p: &mut dyn Presenter,
+    html: &str,
+    timeout: Duration,
+    interval: Duration,
+) -> Result<Outcome, PresentError> {
+    let page = p.open(html)?;
+    wait_page(p, &page, timeout, interval)
+}
+
+/// Polls a page at least once, then until `timeout` has passed.
+///
+/// A final outcome (answered or dismissed) closes the page.
+/// `Pending` leaves the page open for a later `wait`.
+pub fn wait_page(
+    p: &mut dyn Presenter,
+    page: &str,
+    timeout: Duration,
+    interval: Duration,
+) -> Result<Outcome, PresentError> {
+    let start = Instant::now();
+    loop {
+        match p.poll(page)? {
+            PageState::Submitted(value) => {
+                let answer =
+                    parse_submitted(&value).map_err(|e| PresentError::Failed(e.to_string()));
+                p.close(page);
+                return answer.map(Outcome::Answered);
+            }
+            PageState::Dismissed => {
+                p.close(page);
+                return Ok(Outcome::Dismissed);
+            }
+            PageState::Open => {}
+        }
+        if start.elapsed() >= timeout {
+            return Ok(Outcome::Pending {
+                page: page.to_string(),
+            });
+        }
+        sleep(interval);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    struct Fake {
+        states: VecDeque<PageState>,
+        calls: Vec<String>,
+    }
+
+    impl Fake {
+        fn new(states: Vec<PageState>) -> Self {
+            Self {
+                states: states.into(),
+                calls: Vec::new(),
+            }
+        }
+    }
+
+    impl Presenter for Fake {
+        fn open(&mut self, _html: &str) -> Result<String, PresentError> {
+            self.calls.push("open".into());
+            Ok("p1".into())
+        }
+        fn poll(&mut self, page: &str) -> Result<PageState, PresentError> {
+            self.calls.push(format!("poll {page}"));
+            Ok(self.states.pop_front().unwrap_or(PageState::Open))
+        }
+        fn close(&mut self, page: &str) {
+            self.calls.push(format!("close {page}"));
+        }
+    }
+
+    const LONG: Duration = Duration::from_secs(60);
+    const NONE: Duration = Duration::ZERO;
+
+    fn closes(f: &Fake) -> usize {
+        f.calls.iter().filter(|c| c.starts_with("close")).count()
+    }
+
+    #[test]
+    fn answered_after_two_open_states() {
+        let mut f = Fake::new(vec![
+            PageState::Open,
+            PageState::Open,
+            PageState::Submitted(r#"{"q1":["redis"],"note":"n"}"#.into()),
+        ]);
+        let o = ask(&mut f, "<html>", LONG, NONE).unwrap();
+        let Outcome::Answered(a) = o else {
+            panic!("{o:?}")
+        };
+        assert_eq!(a.q1, vec!["redis"]);
+        assert_eq!(a.note.as_deref(), Some("n"));
+        assert_eq!(
+            f.calls,
+            ["open", "poll p1", "poll p1", "poll p1", "close p1"]
+        );
+    }
+
+    #[test]
+    fn dismissed_closes_once() {
+        let mut f = Fake::new(vec![PageState::Dismissed]);
+        assert_eq!(
+            wait_page(&mut f, "p1", LONG, NONE).unwrap(),
+            Outcome::Dismissed
+        );
+        assert_eq!(closes(&f), 1);
+    }
+
+    #[test]
+    fn pending_at_timeout_zero_polls_once_and_does_not_close() {
+        let mut f = Fake::new(vec![]);
+        assert_eq!(
+            wait_page(&mut f, "p1", NONE, NONE).unwrap(),
+            Outcome::Pending { page: "p1".into() }
+        );
+        assert_eq!(f.calls, ["poll p1"]);
+    }
+
+    #[test]
+    fn answer_at_timeout_zero_is_still_seen() {
+        let mut f = Fake::new(vec![PageState::Submitted(r#"{"q1":[]}"#.into())]);
+        let o = wait_page(&mut f, "p1", NONE, NONE).unwrap();
+        assert!(matches!(o, Outcome::Answered(_)));
+        assert_eq!(closes(&f), 1);
+    }
+
+    #[test]
+    fn invalid_submitted_value_is_failed_and_closes() {
+        let mut f = Fake::new(vec![PageState::Submitted("not json".into())]);
+        let e = wait_page(&mut f, "p1", LONG, NONE).unwrap_err();
+        assert!(matches!(e, PresentError::Failed(_)));
+        assert_eq!(closes(&f), 1);
+    }
+
+    #[test]
+    fn open_error_is_returned() {
+        struct Bad;
+        impl Presenter for Bad {
+            fn open(&mut self, _: &str) -> Result<String, PresentError> {
+                Err(PresentError::Unavailable("taken".into()))
+            }
+            fn poll(&mut self, _: &str) -> Result<PageState, PresentError> {
+                unreachable!()
+            }
+            fn close(&mut self, _: &str) {}
+        }
+        let e = ask(&mut Bad, "x", NONE, NONE).unwrap_err();
+        assert_eq!(e, PresentError::Unavailable("taken".into()));
+    }
+}
