@@ -70,6 +70,13 @@ fn page_has_no_external_url() {
 }
 
 #[test]
+fn page_resizes_panel_to_content() {
+    let html = page_of("ask.md");
+    assert!(html.contains("session.overlay.resize"));
+    assert!(html.contains("{ args: { height:"));
+}
+
+#[test]
 fn assets_stay_small() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
     let total: u64 = ["page.css", "page.js"]

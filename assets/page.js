@@ -31,6 +31,26 @@
     }
   }
 
+  let lastHeight = -1;
+
+  // Fit the floating panel to the content: session.overlay.resize with the page height in points.
+  // The target is the page's own session. A failed resize is ignored: the panel keeps its percent size.
+  // The ngterm form of this call is unverified.
+  function fit() {
+    if (!host) { return; }
+    const h = Math.ceil(document.body.getBoundingClientRect().height);
+    if (h === lastHeight) { return; }
+    lastHeight = h;
+    try {
+      const r = host.request("session.overlay.resize", { args: { height: h } });
+      if (r && typeof r.catch === "function") {
+        r.catch(function () {});
+      }
+    } catch (e) {
+      // ignored on purpose
+    }
+  }
+
   inputs.forEach(function (i) { i.addEventListener("change", update); });
   note.addEventListener("input", update);
   send.addEventListener("click", submit);
@@ -42,4 +62,6 @@
   });
   if (!host) { err.textContent = "No terminal host found (window.agterm or window.ngterm)."; }
   update();
+  fit();
+  if (window.ResizeObserver) { new ResizeObserver(fit).observe(document.body); }
 })();
