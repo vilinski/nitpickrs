@@ -1,0 +1,1 @@
+{"ts":"2026-12-09T15:10:21Z","req":"R-1","kind":"review_blocker","areas":["src/presenter.rs"],"note":"overlay open output is parsed with the wrong JSON shape: `open_overlay` runs `agtermctl session overlay open --html F --js --json` and parses stdout as `{\"pageID\": ...}` at top level (`OpenOut`, line 153). The documented raw reply of `--json` is `{\"ok\":true"}
