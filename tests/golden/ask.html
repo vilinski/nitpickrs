@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which store for sessions?</title>
+<style>
+:root{color-scheme:light dark;--fg:#1d1d1f;--bg:#fff;--card:#f5f5f7;--line:#d2d2d7;--mut:#6e6e73;--acc:#0a64d8;--pro:#1a7f37;--con:#c0392b}
+@media(prefers-color-scheme:dark){:root{--fg:#f5f5f7;--bg:#1c1c1e;--card:#2c2c2e;--line:#48484a;--mut:#98989d;--acc:#4da3ff;--pro:#4cc267;--con:#ff7b6b}}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;font:15px/1.45 -apple-system,system-ui,sans-serif;color:var(--fg);background:var(--bg)}
+main{max-width:720px;margin:0 auto}
+h1{font-size:20px;margin:0 0 16px}
+.card{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;padding:12px 14px;margin:0 0 10px;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.card:hover{border-color:var(--acc)}
+.card:has(input:checked){border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.card input{grid-row:1/span 3;margin-top:4px}
+.label{font-weight:600}
+.badge{margin-left:8px;padding:1px 8px;font-size:12px;font-weight:500;color:#fff;background:var(--acc);border-radius:10px}
+.sub{color:var(--mut);font-size:13px}
+.pc{margin:4px 0 0;padding:0;list-style:none;font-size:13px}
+.pc li{padding-left:16px;position:relative}
+.pc li:before{position:absolute;left:0;font-weight:700}
+.pc .pro:before{content:"+";color:var(--pro)}
+.pc .con:before{content:"-";color:var(--con)}
+.note{display:block;margin:16px 0 4px;color:var(--mut);font-size:13px}
+textarea{width:100%;min-height:72px;padding:8px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;resize:vertical}
+button{margin-top:12px;padding:8px 20px;font:inherit;font-weight:600;color:#fff;background:var(--acc);border:0;border-radius:8px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+#err{margin-top:12px;color:var(--con);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Which store for sessions?</h1>
+<label class="card"><input type="radio" name="q1" value="redis"><span class="label">Redis<span class="badge">Recommended</span></span><span class="sub">already runs the job queue</span><ul class="pc"><li class="pro">sub-ms reads</li><li class="con">another service</li></ul></label>
+<label class="card"><input type="radio" name="q1" value="postgres-table"><span class="label">Postgres table</span><span class="sub">no new service</span></label>
+<label class="note" for="note">Note (optional)</label>
+<textarea id="note" rows="3"></textarea>
+<button id="send" type="button" disabled>Send</button>
+<div id="err" role="alert"></div>
+</main>
+<script>
+(function () {
+  "use strict";
+  const host = window.agterm || window.ngterm;
+  const send = document.getElementById("send");
+  const note = document.getElementById("note");
+  const err = document.getElementById("err");
+  const inputs = Array.from(document.querySelectorAll('input[name="q1"]'));
+
+  function checked() {
+    return inputs.filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
+  }
+
+  function update() {
+    send.disabled = checked().length === 0 && note.value.trim() === "";
+  }
+
+  function submit() {
+    if (send.disabled) { return; }
+    if (!host) {
+      err.textContent = "No terminal host found (window.agterm or window.ngterm). Cannot send the answer.";
+      return;
+    }
+    const a = { q1: checked() };
+    const n = note.value.trim();
+    if (n !== "") { a.note = n; }
+    // Assumption: the parameter shape of session.overlay.submit is { value: <string> }. Owner to check.
+    const r = host.request("session.overlay.submit", { value: JSON.stringify(a) });
+    if (r && typeof r.catch === "function") {
+      r.catch(function (e) { err.textContent = "Send failed: " + e; });
+    }
+  }
+
+  inputs.forEach(function (i) { i.addEventListener("change", update); });
+  note.addEventListener("input", update);
+  send.addEventListener("click", submit);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      submit();
+    }
+  });
+  if (!host) { err.textContent = "No terminal host found (window.agterm or window.ngterm)."; }
+  update();
+})();
+</script>
+</body>
+</html>

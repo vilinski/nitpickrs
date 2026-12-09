@@ -1,0 +1,73 @@
+use std::path::PathBuf;
+
+use nitpickrs::page::render;
+use nitpickrs::question::parse;
+
+fn dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests")
+}
+
+fn page_of(fixture: &str) -> String {
+    let src = std::fs::read_to_string(dir().join("fixtures").join(fixture)).unwrap();
+    render(&parse(&src).unwrap())
+}
+
+#[test]
+fn ask_matches_golden() {
+    let html = page_of("ask.md");
+    let golden = dir().join("golden/ask.html");
+    if std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1") {
+        std::fs::write(&golden, &html).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&golden).unwrap();
+    assert_eq!(html, expected, "run with UPDATE_GOLDEN=1 to update");
+}
+
+#[test]
+fn single_renders_radios() {
+    let html = page_of("ask.md");
+    assert!(html.contains("type=\"radio\""));
+    assert!(!html.contains("type=\"checkbox\""));
+    assert!(html.contains("name=\"q1\" value=\"redis\""));
+    assert!(html.contains("Recommended"));
+    assert!(html.contains("Note (optional)"));
+}
+
+#[test]
+fn multi_renders_checkboxes() {
+    let html = page_of("multi.md");
+    assert!(html.contains("type=\"checkbox\""));
+    assert!(!html.contains("type=\"radio\""));
+}
+
+#[test]
+fn text_is_escaped() {
+    let html = page_of("escape.md");
+    assert!(html.contains("&lt;b&gt;&amp;&quot;x&quot;"));
+    assert!(!html.contains("<b>"));
+    assert!(!html.contains("<i>"));
+    assert!(html.contains("sub &lt;i&gt;&#39;y&#39;"));
+    assert!(html.contains("p &lt;1&gt;"));
+    assert!(html.contains("c &amp;2"));
+    assert!(html.contains("<h1>Pick &lt;one&gt; &amp; &quot;go&quot;</h1>"));
+}
+
+#[test]
+fn page_has_no_external_url() {
+    for f in ["ask.md", "multi.md", "escape.md"] {
+        let html = page_of(f);
+        assert!(!html.contains("http://"), "{f}");
+        assert!(!html.contains("https://"), "{f}");
+    }
+}
+
+#[test]
+fn assets_stay_small() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let total: u64 = ["page.css", "page.js"]
+        .iter()
+        .map(|f| std::fs::metadata(root.join(f)).unwrap().len())
+        .sum();
+    assert!(total <= 15_000, "assets are {total} bytes");
+}
