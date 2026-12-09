@@ -78,7 +78,8 @@ Ask syntax (decided in step 3, R-1):
 - An option is a line that starts with `- ` at column 0: `- Label` or `- Label | subtitle`.
   A `*` directly before the label marks the recommended option.
 - Indented lines below an option: `+ text` is a pro, `- text` is a con.
-- The option id is the slug of the label: lowercase ASCII letters and digits, other runs become `-`.
+- The option id is the slug of the label: Unicode letters and digits in lowercase (so `Ревью плана` gives `ревью-плана`), other runs become `-`.
+  A label without any letter or digit, such as `!!!`, is an error.
 - Every page has a free note field.
 
 ## Output format (draft)
