@@ -52,20 +52,19 @@ impl std::error::Error for ParseError {}
 
 /// Builds the option id from a label.
 ///
-/// The result is lowercase.
-/// ASCII letters and digits stay.
-/// Every run of other characters (also non-ASCII) becomes one `-`.
+/// Unicode letters and digits stay, in lowercase.
+/// Every run of other characters becomes one `-`.
 /// A `-` at the start or end is dropped.
 pub fn slug(s: &str) -> String {
     let mut out = String::new();
     let mut gap = false;
     for c in s.chars() {
-        if c.is_ascii_alphanumeric() {
+        if c.is_alphanumeric() {
             if gap && !out.is_empty() {
                 out.push('-');
             }
             gap = false;
-            out.push(c.to_ascii_lowercase());
+            out.extend(c.to_lowercase());
         } else {
             gap = true;
         }
@@ -335,7 +334,10 @@ mod tests {
     fn slug_cases() {
         assert_eq!(slug("Postgres table"), "postgres-table");
         assert_eq!(slug("  C++ / Rust!"), "c-rust");
-        assert_eq!(slug("Ünïcode"), "n-code");
+        assert_eq!(slug("Ünïcode"), "ünïcode");
+        assert_eq!(slug("Ревью плана"), "ревью-плана");
+        assert_eq!(slug("Ревью v2"), "ревью-v2");
+        assert_eq!(slug("ΑΒΓ δ"), "αβγ-δ");
         assert_eq!(slug("a---b"), "a-b");
         assert_eq!(slug("Option 2"), "option-2");
         assert_eq!(slug("!!!"), "");

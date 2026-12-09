@@ -33,6 +33,14 @@ fn valid_file_without_terminal_exits_3() {
 }
 
 #[test]
+fn cyrillic_labels_are_accepted() {
+    let o = nitpickrs(&["ask", &fixture("cyrillic.md")]);
+    assert_eq!(o.status.code(), Some(3), "{}", text(&o.stderr));
+    assert!(o.stdout.is_empty());
+    assert!(!text(&o.stderr).contains("empty id"));
+}
+
+#[test]
 fn invalid_file_exits_1_with_line_message() {
     let o = nitpickrs(&["ask", &fixture("bad.md")]);
     assert_eq!(o.status.code(), Some(1));

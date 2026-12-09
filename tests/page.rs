@@ -35,6 +35,13 @@ fn single_renders_radios() {
 }
 
 #[test]
+fn cyrillic_ids_in_page() {
+    let html = page_of("cyrillic.md");
+    assert!(html.contains("name=\"q1\" value=\"ревью-плана\""));
+    assert!(html.contains("Ревью плана"));
+}
+
+#[test]
 fn multi_renders_checkboxes() {
     let html = page_of("multi.md");
     assert!(html.contains("type=\"checkbox\""));
