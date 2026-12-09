@@ -1,0 +1,93 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "intent_type",
+    "blast_radius",
+    "uncertainty",
+    "risk_level",
+    "error_cost",
+    "affected_areas",
+    "open_questions",
+    "assumptions",
+    "rationale"
+  ],
+  "properties": {
+    "intent_type": {
+      "type": "string",
+      "enum": [
+        "question_or_critique",
+        "spec_change",
+        "new_task",
+        "bug_or_polish",
+        "refactor_or_techdebt"
+      ]
+    },
+    "blast_radius": {
+      "type": "string",
+      "enum": [
+        "local",
+        "shared",
+        "cross_cutting"
+      ]
+    },
+    "uncertainty": {
+      "type": "number"
+    },
+    "risk_level": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "error_cost": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "affected_areas": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "importance"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "importance": {
+            "type": "string",
+            "enum": [
+              "blocker",
+              "major",
+              "minor"
+            ]
+          }
+        }
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "rationale": {
+      "type": "string"
+    }
+  }
+}
