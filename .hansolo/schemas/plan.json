@@ -19,7 +19,8 @@
           "scope",
           "done_when",
           "verify",
-          "instructions"
+          "instructions",
+          "after"
         ],
         "properties": {
           "title": {
@@ -39,6 +40,12 @@
           },
           "instructions": {
             "type": "string"
+          },
+          "after": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
           }
         }
       }
