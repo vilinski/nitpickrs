@@ -24,10 +24,11 @@ fn escape(s: &str) -> String {
     out
 }
 
-fn card(out: &mut String, c: &Choice, kind: &str) {
+fn card(out: &mut String, c: &Choice, kind: &str, checked: bool) {
     out.push_str("<label class=\"card\">");
+    let checked = if checked { " checked" } else { "" };
     out.push_str(&format!(
-        "<input type=\"{kind}\" name=\"q1\" value=\"{}\">",
+        "<input type=\"{kind}\" name=\"q1\" value=\"{}\"{checked}>",
         escape(&c.id)
     ));
     out.push_str(&format!("<span class=\"label\">{}", escape(&c.label)));
@@ -62,8 +63,15 @@ pub fn render(q: &Question) -> String {
         "<style>\n{CSS}</style>\n</head>\n<body>\n<main>\n"
     ));
     out.push_str(&format!("<h1>{}</h1>\n", escape(&q.ask)));
-    for c in &q.options {
-        card(&mut out, c, kind);
+    // Multi select preselects every recommended option. Single select preselects only the first.
+    let first_recommended = q.options.iter().position(|c| c.recommended);
+    for (idx, c) in q.options.iter().enumerate() {
+        let checked = if q.multi {
+            c.recommended
+        } else {
+            first_recommended == Some(idx)
+        };
+        card(&mut out, c, kind, checked);
     }
     out.push_str("<label class=\"note\" for=\"note\">Note (optional)</label>\n");
     out.push_str("<textarea id=\"note\" rows=\"3\"></textarea>\n");

@@ -11,10 +11,12 @@
 body{margin:0;padding:24px;font:15px/1.45 -apple-system,system-ui,sans-serif;color:var(--fg);background:var(--bg)}
 main{max-width:720px;margin:0 auto}
 h1{font-size:20px;margin:0 0 16px}
-.card{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;padding:12px 14px;margin:0 0 10px;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.card{position:relative;display:grid;grid-template-columns:1fr;gap:2px 12px;padding:12px 40px 12px 14px;margin:0 0 10px;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer}
 .card:hover{border-color:var(--acc)}
 .card:has(input:checked){border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
-.card input{grid-row:1/span 3;margin-top:4px}
+.card input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+.card:has(input:checked)::after{content:"\2713";position:absolute;top:10px;right:14px;color:var(--acc);font-weight:700}
+.card:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
 .label{font-weight:600}
 .badge{margin-left:8px;padding:1px 8px;font-size:12px;font-weight:500;color:#fff;background:var(--acc);border-radius:10px}
 .sub{color:var(--mut);font-size:13px}
@@ -33,7 +35,7 @@ button:disabled{opacity:.4;cursor:default}
 <body>
 <main>
 <h1>Which store for sessions?</h1>
-<label class="card"><input type="radio" name="q1" value="redis"><span class="label">Redis<span class="badge">Recommended</span></span><span class="sub">already runs the job queue</span><ul class="pc"><li class="pro">sub-ms reads</li><li class="con">another service</li></ul></label>
+<label class="card"><input type="radio" name="q1" value="redis" checked><span class="label">Redis<span class="badge">Recommended</span></span><span class="sub">already runs the job queue</span><ul class="pc"><li class="pro">sub-ms reads</li><li class="con">another service</li></ul></label>
 <label class="card"><input type="radio" name="q1" value="postgres-table"><span class="label">Postgres table</span><span class="sub">no new service</span></label>
 <label class="note" for="note">Note (optional)</label>
 <textarea id="note" rows="3"></textarea>
@@ -94,7 +96,22 @@ button:disabled{opacity:.4;cursor:default}
     }
   }
 
-  inputs.forEach(function (i) { i.addEventListener("change", update); });
+  inputs.forEach(function (i) {
+    // A radio fires no change event when the checked one is clicked again.
+    // A mouse click on the selected card clears it. Only pointerdown arms this,
+    // so the keyboard keeps normal radio behaviour.
+    let wasChecked = false;
+    const card = i.closest("label");
+    if (card) {
+      card.addEventListener("pointerdown", function () { wasChecked = i.checked; });
+    }
+    i.addEventListener("click", function () {
+      if (i.type === "radio" && wasChecked) { i.checked = false; }
+      wasChecked = false;
+      update();
+    });
+    i.addEventListener("change", update);
+  });
   note.addEventListener("input", update);
   send.addEventListener("click", submit);
   document.addEventListener("keydown", function (e) {

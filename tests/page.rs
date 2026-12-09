@@ -30,8 +30,33 @@ fn single_renders_radios() {
     assert!(html.contains("type=\"radio\""));
     assert!(!html.contains("type=\"checkbox\""));
     assert!(html.contains("name=\"q1\" value=\"redis\""));
+    assert!(html.contains("value=\"redis\" checked>"));
+    assert!(html.contains("value=\"postgres-table\">"));
     assert!(html.contains("Recommended"));
     assert!(html.contains("Note (optional)"));
+}
+
+#[test]
+fn single_preselects_first_recommended_only() {
+    let html = page_of("two-recommended.md");
+    assert!(html.contains("value=\"alpha\" checked>"));
+    assert!(html.contains("value=\"beta\">"));
+    assert!(html.contains("value=\"gamma\">"));
+    assert_eq!(html.matches(" checked>").count(), 1);
+}
+
+#[test]
+fn multi_preselects_all_recommended() {
+    let html = page_of("multi-recommended.md");
+    assert!(html.contains("value=\"lint\" checked>"));
+    assert!(html.contains("value=\"tests\" checked>"));
+    assert!(html.contains("value=\"format\">"));
+}
+
+#[test]
+fn no_recommended_preselects_nothing() {
+    let html = page_of("escape.md");
+    assert!(!html.contains(" checked>"));
 }
 
 #[test]

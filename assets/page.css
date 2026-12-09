@@ -4,10 +4,12 @@
 body{margin:0;padding:24px;font:15px/1.45 -apple-system,system-ui,sans-serif;color:var(--fg);background:var(--bg)}
 main{max-width:720px;margin:0 auto}
 h1{font-size:20px;margin:0 0 16px}
-.card{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;padding:12px 14px;margin:0 0 10px;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.card{position:relative;display:grid;grid-template-columns:1fr;gap:2px 12px;padding:12px 40px 12px 14px;margin:0 0 10px;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer}
 .card:hover{border-color:var(--acc)}
 .card:has(input:checked){border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
-.card input{grid-row:1/span 3;margin-top:4px}
+.card input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+.card:has(input:checked)::after{content:"\2713";position:absolute;top:10px;right:14px;color:var(--acc);font-weight:700}
+.card:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
 .label{font-weight:600}
 .badge{margin-left:8px;padding:1px 8px;font-size:12px;font-weight:500;color:#fff;background:var(--acc);border-radius:10px}
 .sub{color:var(--mut);font-size:13px}

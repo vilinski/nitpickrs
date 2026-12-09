@@ -51,7 +51,22 @@
     }
   }
 
-  inputs.forEach(function (i) { i.addEventListener("change", update); });
+  inputs.forEach(function (i) {
+    // A radio fires no change event when the checked one is clicked again.
+    // A mouse click on the selected card clears it. Only pointerdown arms this,
+    // so the keyboard keeps normal radio behaviour.
+    let wasChecked = false;
+    const card = i.closest("label");
+    if (card) {
+      card.addEventListener("pointerdown", function () { wasChecked = i.checked; });
+    }
+    i.addEventListener("click", function () {
+      if (i.type === "radio" && wasChecked) { i.checked = false; }
+      wasChecked = false;
+      update();
+    });
+    i.addEventListener("change", update);
+  });
   note.addEventListener("input", update);
   send.addEventListener("click", submit);
   document.addEventListener("keydown", function (e) {
