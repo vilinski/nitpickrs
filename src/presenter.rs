@@ -19,8 +19,6 @@ pub struct Terminal {
     pub command: &'static str,
     pub enabled_var: &'static str,
     pub session_var: &'static str,
-    pub page_object: &'static str,
-    pub html_attr: &'static str,
 }
 
 /// The known terminals, in the order of detection.
@@ -30,16 +28,12 @@ pub const TERMINALS: [Terminal; 2] = [
         command: "agtermctl",
         enabled_var: "AGTERM_ENABLED",
         session_var: "AGTERM_SESSION_ID",
-        page_object: "window.agterm",
-        html_attr: "data-agterm",
     },
     Terminal {
         name: "ngterm",
         command: "ngtermctl",
         enabled_var: "NGTERM_ENABLED",
         session_var: "NGTERM_SESSION_ID",
-        page_object: "window.ngterm",
-        html_attr: "data-ngterm",
     },
 ];
 
@@ -149,16 +143,42 @@ impl TerminalPresenter<SystemRunner> {
     }
 }
 
+/// The raw reply of `agtermctl ... --json`: `{"ok":true,"result":{...}}` on success and
+/// `{"ok":false,"error":"..."}` on failure.
 #[derive(Deserialize)]
-struct OpenOut {
+struct Reply<T> {
+    ok: Option<bool>,
+    result: Option<T>,
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OpenResult {
     #[serde(rename = "pageID")]
     page_id: String,
 }
 
 #[derive(Deserialize)]
-struct ResultOut {
+struct PollResult {
+    #[serde(rename = "pageOutcome")]
+    page_outcome: PageOutcome,
+}
+
+#[derive(Deserialize)]
+struct PageOutcome {
     outcome: Option<String>,
     value: Option<String>,
+}
+
+/// The text of a failed command: the `error` field of the JSON reply, else stderr, else stdout.
+fn failure_text<T>(reply: Option<&Reply<T>>, out: &RunOutput) -> String {
+    reply
+        .and_then(|r| r.error.as_deref())
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .map(str::to_string)
+        .or_else(|| Some(out.stderr.trim().to_string()).filter(|e| !e.is_empty()))
+        .unwrap_or_else(|| out.stdout.trim().to_string())
 }
 
 impl<R: Runner> TerminalPresenter<R> {
@@ -188,10 +208,6 @@ impl<R: Runner> TerminalPresenter<R> {
 
     /// Runs `overlay open` and reads the page id from its output.
     fn open_overlay(&self, file: &std::path::Path) -> Result<String, PresentError> {
-        // `agtermctl session overlay open --help` could not be read in this session
-        // (the permission system refused the call), so these arguments follow the plan:
-        // `--html FILE --js --json --target SESSION`, and `--json` prints `{"pageID": ...}`.
-        // The owner checks the real round trip by hand.
         let args = vec![
             "session".to_string(),
             "overlay".into(),
@@ -204,23 +220,38 @@ impl<R: Runner> TerminalPresenter<R> {
             self.session.clone(),
         ];
         let out = self.run(args)?;
-        if !out.success {
-            let err = out.stderr.trim();
-            return Err(
-                if err.contains("overlay already open") || err.contains("overlay hidden") {
-                    PresentError::Unavailable(format!(
-                        "the overlay slot of the {} session is taken ({err}); \
-                         close the open overlay and try again",
-                        self.terminal.name
-                    ))
-                } else {
-                    PresentError::Failed(format!("overlay open failed: {err}"))
-                },
-            );
+        // With `--json` an error is printed as JSON on stdout, so read stdout whatever
+        // the exit code is.
+        let reply = serde_json::from_str::<Reply<OpenResult>>(out.stdout.trim());
+        if out.success {
+            return match reply {
+                Ok(Reply {
+                    ok: Some(true) | None,
+                    result: Some(r),
+                    ..
+                }) => Ok(r.page_id),
+                Ok(_) => Err(PresentError::Failed(format!(
+                    "overlay open failed: {}",
+                    failure_text(reply.as_ref().ok(), &out)
+                ))),
+                Err(e) => Err(PresentError::Failed(format!(
+                    "unexpected overlay open output: {e}"
+                ))),
+            };
         }
-        serde_json::from_str::<OpenOut>(out.stdout.trim())
-            .map(|o| o.page_id)
-            .map_err(|e| PresentError::Failed(format!("unexpected overlay open output: {e}")))
+        let err = failure_text(reply.as_ref().ok(), &out);
+        let slot_taken = [err.as_str(), out.stderr.as_str(), out.stdout.as_str()]
+            .iter()
+            .any(|t| t.contains("overlay already open") || t.contains("overlay hidden"));
+        Err(if slot_taken {
+            PresentError::Unavailable(format!(
+                "the overlay slot of the {} session is taken ({err}); \
+                 close the open overlay and try again",
+                self.terminal.name
+            ))
+        } else {
+            PresentError::Failed(format!("overlay open failed: {err}"))
+        })
     }
 }
 
@@ -259,10 +290,9 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
     }
 
     fn poll(&mut self, page: &str) -> Result<PageState, PresentError> {
-        // `agtermctl session overlay result --help` could not be read in this session
-        // either, so this follows the plan: `--page ID --json --target SESSION` prints
-        // `{pageID, outcome, value}`; `outcome` is `submitted` or `dismissed`, and any
-        // other or missing `outcome` means the page is still open.
+        // `result --page` exits 0 when submitted, 2 when dismissed and 1 while the page is
+        // pending or on error. `--json` prints the raw reply in every case, so the JSON
+        // decides and the exit code does not.
         let args = vec![
             "session".to_string(),
             "overlay".into(),
@@ -274,19 +304,26 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
             self.session.clone(),
         ];
         let out = self.run(args)?;
-        if !out.success {
+        let reply = serde_json::from_str::<Reply<PollResult>>(out.stdout.trim());
+        let outcome = match &reply {
+            Ok(r) if r.ok != Some(false) => r.result.as_ref().map(|r| &r.page_outcome),
+            _ => None,
+        };
+        let Some(o) = outcome else {
             return Err(PresentError::Failed(format!(
                 "overlay result failed: {}",
-                out.stderr.trim()
+                failure_text(reply.as_ref().ok(), &out)
             )));
+        };
+        match o.outcome.as_deref() {
+            Some("submitted") => Ok(PageState::Submitted(o.value.clone().unwrap_or_default())),
+            Some("dismissed") => Ok(PageState::Dismissed),
+            Some("pending") => Ok(PageState::Open),
+            other => Err(PresentError::Failed(format!(
+                "unexpected overlay result outcome: {}",
+                other.unwrap_or("none")
+            ))),
         }
-        let r: ResultOut = serde_json::from_str(out.stdout.trim())
-            .map_err(|e| PresentError::Failed(format!("unexpected overlay result output: {e}")))?;
-        Ok(match r.outcome.as_deref() {
-            Some("submitted") => PageState::Submitted(r.value.unwrap_or_default()),
-            Some("dismissed") => PageState::Dismissed,
-            _ => PageState::Open,
-        })
     }
 
     fn close(&mut self, page: &str) {
@@ -327,41 +364,13 @@ mod tests {
     fn table_values() {
         let a = &TERMINALS[0];
         assert_eq!(
-            [
-                a.name,
-                a.command,
-                a.enabled_var,
-                a.session_var,
-                a.page_object,
-                a.html_attr
-            ],
-            [
-                "agterm",
-                "agtermctl",
-                "AGTERM_ENABLED",
-                "AGTERM_SESSION_ID",
-                "window.agterm",
-                "data-agterm"
-            ]
+            [a.name, a.command, a.enabled_var, a.session_var],
+            ["agterm", "agtermctl", "AGTERM_ENABLED", "AGTERM_SESSION_ID"]
         );
         let n = &TERMINALS[1];
         assert_eq!(
-            [
-                n.name,
-                n.command,
-                n.enabled_var,
-                n.session_var,
-                n.page_object,
-                n.html_attr
-            ],
-            [
-                "ngterm",
-                "ngtermctl",
-                "NGTERM_ENABLED",
-                "NGTERM_SESSION_ID",
-                "window.ngterm",
-                "data-ngterm"
-            ]
+            [n.name, n.command, n.enabled_var, n.session_var],
+            ["ngterm", "ngtermctl", "NGTERM_ENABLED", "NGTERM_SESSION_ID"]
         );
     }
 
@@ -454,6 +463,33 @@ mod tests {
         })
     }
 
+    /// A non-zero exit with a JSON reply on stdout, as `--json` prints it.
+    fn exit_with(stdout: &str) -> io::Result<RunOutput> {
+        Ok(RunOutput {
+            success: false,
+            stdout: stdout.into(),
+            stderr: String::new(),
+        })
+    }
+
+    /// The raw reply of `overlay open --json`.
+    fn open_reply(id: &str) -> &'static str {
+        Box::leak(format!(r#"{{"ok":true,"result":{{"pageID":"{id}"}}}}"#).into_boxed_str())
+    }
+
+    /// The raw reply of `overlay result --page ID --json`.
+    fn outcome_reply(outcome: &str, value: Option<&str>) -> &'static str {
+        let v = value.map_or(String::new(), |v| {
+            format!(r#","value":{}"#, serde_json::to_string(v).unwrap())
+        });
+        Box::leak(
+            format!(
+                r#"{{"ok":true,"result":{{"pageOutcome":{{"pageID":"p1","outcome":"{outcome}"{v}}}}}}}"#
+            )
+            .into_boxed_str(),
+        )
+    }
+
     /// A fresh temp root that is removed at the end of the test.
     struct Root(PathBuf);
 
@@ -494,7 +530,7 @@ mod tests {
     #[test]
     fn open_runs_command_writes_files_and_returns_id() {
         let root = Root::new("open");
-        let f = FakeRunner::new(vec![ok(r#"{"pageID":"p42"}"#)]);
+        let f = FakeRunner::new(vec![ok(open_reply("p42"))]);
         let id = presenter(&f, &root).open("<html>x</html>").unwrap();
         assert_eq!(id, "p42");
 
@@ -546,6 +582,36 @@ mod tests {
     }
 
     #[test]
+    fn slot_taken_in_json_error_is_unavailable() {
+        let root = Root::new("slotjson");
+        let f = FakeRunner::new(vec![exit_with(
+            r#"{"error":"overlay already open","ok":false}"#,
+        )]);
+        let e = presenter(&f, &root).open("x").unwrap_err();
+        assert!(matches!(e, PresentError::Unavailable(_)), "{e:?}");
+        assert_eq!(e.exit_code(), 3);
+        assert!(root.entries().is_empty());
+    }
+
+    #[test]
+    fn json_error_on_exit_zero_is_failed() {
+        let root = Root::new("okfalse");
+        let f = FakeRunner::new(vec![ok(r#"{"error":"no such session","ok":false}"#)]);
+        let e = presenter(&f, &root).open("x").unwrap_err();
+        assert!(matches!(&e, PresentError::Failed(m) if m.contains("no such session")));
+        assert!(root.entries().is_empty());
+    }
+
+    #[test]
+    fn flat_open_output_is_failed() {
+        let root = Root::new("flat");
+        let f = FakeRunner::new(vec![ok(r#"{"pageID":"p1"}"#)]);
+        let e = presenter(&f, &root).open("x").unwrap_err();
+        assert!(matches!(e, PresentError::Failed(_)));
+        assert!(root.entries().is_empty());
+    }
+
+    #[test]
     fn bad_open_output_is_failed_and_removes_dir() {
         let root = Root::new("badout");
         let f = FakeRunner::new(vec![ok("not json")]);
@@ -567,35 +633,47 @@ mod tests {
     fn poll_args_and_states() {
         let root = Root::new("poll");
         let f = FakeRunner::new(vec![
-            ok(r#"{"pageID":"p1"}"#),
-            ok(r#"{"pageID":"p1","outcome":"submitted","value":"{\"q1\":[\"a\"]}"}"#),
-            ok(r#"{"pageID":"p1","outcome":"dismissed"}"#),
-            ok(r#"{"pageID":"p1"}"#),
-            ok(r#"{"pageID":"p1","outcome":"pending"}"#),
+            // exit 0: submitted
+            ok(outcome_reply("submitted", Some(r#"{"q1":["a"]}"#))),
+            // exit 2: dismissed
+            exit_with(outcome_reply("dismissed", None)),
+            // exit 1: still pending
+            exit_with(outcome_reply("pending", None)),
+            // exit 1: error as JSON on stdout
+            exit_with(r#"{"error":"no such page","ok":false}"#),
+            // exit 1: error as text on stderr only
             fail("no such page"),
+            // an outcome that nobody knows
+            ok(outcome_reply("weird", None)),
+            // the flat shape is not the real one
+            ok(r#"{"pageID":"p1","outcome":"submitted","value":"x"}"#),
         ]);
         let mut p = presenter(&f, &root);
-        p.poll("p1").unwrap();
+        assert_eq!(
+            p.poll("p1").unwrap(),
+            PageState::Submitted(r#"{"q1":["a"]}"#.into())
+        );
         assert_eq!(
             f.calls.borrow()[0].1,
             [
                 "session", "overlay", "result", "--page", "p1", "--json", "--target", "sess1"
             ]
         );
-        assert_eq!(
-            p.poll("p1").unwrap(),
-            PageState::Submitted(r#"{"q1":["a"]}"#.into())
-        );
         assert_eq!(p.poll("p1").unwrap(), PageState::Dismissed);
         assert_eq!(p.poll("p1").unwrap(), PageState::Open);
-        assert_eq!(p.poll("p1").unwrap(), PageState::Open);
-        assert!(matches!(p.poll("p1"), Err(PresentError::Failed(m)) if m.contains("no such page")));
+        for _ in 0..2 {
+            assert!(
+                matches!(p.poll("p1"), Err(PresentError::Failed(m)) if m.contains("no such page"))
+            );
+        }
+        assert!(matches!(p.poll("p1"), Err(PresentError::Failed(m)) if m.contains("weird")));
+        assert!(matches!(p.poll("p1"), Err(PresentError::Failed(_))));
     }
 
     #[test]
     fn close_removes_only_the_matching_dir() {
         let root = Root::new("close");
-        let f = FakeRunner::new(vec![ok(r#"{"pageID":"p1"}"#), ok(r#"{"pageID":"p2"}"#)]);
+        let f = FakeRunner::new(vec![ok(open_reply("p1")), ok(open_reply("p2"))]);
         let mut p = presenter(&f, &root);
         p.open("a").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(2));

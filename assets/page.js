@@ -23,8 +23,9 @@
     const a = { q1: checked() };
     const n = note.value.trim();
     if (n !== "") { a.note = n; }
-    // Assumption: the parameter shape of session.overlay.submit is { value: <string> }. Owner to check.
-    const r = host.request("session.overlay.submit", { value: JSON.stringify(a) });
+    // Page bridge: agterm.request(cmd, {target, args}). The target is the page's own session.
+    // The ngterm form of this call is unverified.
+    const r = host.request("session.overlay.submit", { args: { value: JSON.stringify(a) } });
     if (r && typeof r.catch === "function") {
       r.catch(function (e) { err.textContent = "Send failed: " + e; });
     }
