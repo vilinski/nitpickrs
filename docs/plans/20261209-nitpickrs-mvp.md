@@ -88,6 +88,18 @@ Ask syntax (decided in step 3, R-1):
   A label without any letter or digit, such as `!!!`, is an error.
 - Every page has a free note field.
 
+Ask page behaviour (R-3):
+- The recommended option is selected when the page opens.
+  In multi select, every option with `*` is selected.
+  In single select, only the first option with `*` is selected.
+- The whole card is the selection control.
+  The radio button or checkbox is hidden visually but stays in the Tab order.
+  A selected card shows an accent border and a check mark; keyboard focus shows a ring on the card.
+- In single select, a click on the selected card clears the selection, so the owner can send only a note.
+  The keyboard (Tab, Space, arrow keys) selects as a normal radio button and does not clear.
+- A preselected option counts as an answer: Send is active at once, and Ctrl+Enter sends it.
+  The answer JSON does not show whether the owner or the default chose the option.
+
 ## Output format (draft)
 ```json
 {"status":"answered","a":{"q1":["redis"],"note":"only prod"}}
@@ -97,6 +109,7 @@ Ask syntax (decided in step 3, R-1):
 Locators are stable block ids (heading path plus paragraph index), not CSS paths.
 
 Ask output (R-1): `q1` is the key of the one question; `note` is left out when empty.
+An answer with only a note has an empty `q1`, for example `{"q1":[],"note":"..."}` (R-3).
 ```json
 {"status":"answered","a":{"q1":["redis"],"note":"only prod"}}
 {"status":"dismissed"}
