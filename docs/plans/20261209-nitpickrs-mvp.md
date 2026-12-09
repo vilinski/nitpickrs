@@ -19,6 +19,12 @@ later.
 - **Display:** agterm or ngterm overlay first (`agtermctl session overlay open --html` or
   `ngtermctl session overlay open --html`). A bb plugin follows.
   The presenter sits behind one trait so a local HTTP server or a native window can be added.
+- **Floating panel (R-4):** the page opens as a floating panel with a frame, not as a full-pane
+  overlay. The presenter passes `--size-percent 60 --width 768` to `overlay open`
+  (768 = the `main` width 720 plus the body padding 2 x 24).
+  After render, the page measures its content height and calls `session.overlay.resize` for its
+  own panel, so the panel fits the content. agterm caps the panel at 80% of the session; longer
+  content scrolls inside the panel. A failed resize is ignored: the panel keeps the percent size.
 - **agterm and ngterm (R-1):** both terminals have the same overlay subcommands, options,
   `--block` exit codes (0, 2, 1) and result JSON `{pageID, outcome, value}` (checked 2026-12-09).
   Only 4 names differ:
