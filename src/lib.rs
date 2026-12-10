@@ -5,7 +5,7 @@
 //!
 //! The library holds the parser for the `ask` input format (see [`question`]),
 //! the page renderer (see [`page`]), the answer mapping (see [`answer`]),
-//! the terminal presenter (see [`presenter`]) and the ask and wait flow (see [`flow`]).
+//! the terminal presenter (see [`presenter`]) and the ask flow (see [`flow`]).
 
 pub mod answer;
 pub mod flow;

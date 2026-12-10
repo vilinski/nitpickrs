@@ -65,11 +65,11 @@ fn ask_without_file_exits_1() {
 }
 
 #[test]
-fn wait_without_terminal_exits_3() {
+fn wait_command_is_a_usage_error() {
     let o = nitpickrs(&["wait", "abc"]);
-    assert_eq!(o.status.code(), Some(3));
+    assert_eq!(o.status.code(), Some(1));
     assert_eq!(o.stdout, b"");
-    assert!(text(&o.stderr).contains("no agterm or ngterm session found"));
+    assert_ne!(o.stderr, b"");
 }
 
 #[test]
@@ -78,5 +78,5 @@ fn help_lists_subcommands() {
     assert_eq!(o.status.code(), Some(0));
     let out = text(&o.stdout);
     assert!(out.contains("ask"), "{out}");
-    assert!(out.contains("wait"), "{out}");
+    assert!(!out.contains("wait"), "{out}");
 }

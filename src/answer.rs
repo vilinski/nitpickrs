@@ -1,4 +1,4 @@
-//! The answer of the human and its mapping to the output JSON of `ask` and `wait`.
+//! The answer of the human and its mapping to the output JSON of `ask`.
 
 use serde::{Deserialize, Serialize};
 
@@ -34,7 +34,7 @@ pub fn parse_submitted(value: &str) -> Result<Answer, AnswerError> {
     Ok(a)
 }
 
-/// The result of `ask` or `wait`.
+/// The result of `ask`.
 ///
 /// It serializes to the output JSON: the variant name is the `status` field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -47,11 +47,8 @@ pub enum Outcome {
     },
     /// The human closed the page without an answer.
     Dismissed,
-    /// The page is still open.
-    Pending {
-        /// The page id for a later `wait`.
-        page: String,
-    },
+    /// The time was up. `ask` closed the page.
+    Timeout,
 }
 
 impl Outcome {
@@ -64,13 +61,13 @@ impl Outcome {
         serde_json::to_string(self)
     }
 
-    /// Process exit code: 0 answered, 2 dismissed, 4 pending.
+    /// Process exit code: 0 answered, 2 dismissed, 4 timeout.
     #[must_use]
     pub const fn exit_code(&self) -> u8 {
         match self {
             Self::Answered { .. } => 0,
             Self::Dismissed => 2,
-            Self::Pending { .. } => 4,
+            Self::Timeout => 4,
         }
     }
 }
@@ -115,9 +112,11 @@ mod tests {
     }
 
     #[test]
-    fn pending_json() {
-        let o = Outcome::Pending { page: "p7".into() };
-        assert_eq!(o.to_json().unwrap(), r#"{"status":"pending","page":"p7"}"#);
+    fn timeout_json() {
+        assert_eq!(
+            Outcome::Timeout.to_json().unwrap(),
+            r#"{"status":"timeout"}"#
+        );
     }
 
     #[test]
@@ -164,6 +163,6 @@ mod tests {
     fn exit_codes() {
         assert_eq!(Outcome::Answered { a: answer(None) }.exit_code(), 0);
         assert_eq!(Outcome::Dismissed.exit_code(), 2);
-        assert_eq!(Outcome::Pending { page: "p".into() }.exit_code(), 4);
+        assert_eq!(Outcome::Timeout.exit_code(), 4);
     }
 }

@@ -27,15 +27,7 @@ enum Cmd {
     Ask {
         /// The question file
         file: PathBuf,
-        /// Seconds to wait for the answer before it returns `pending`
-        #[arg(long, default_value_t = 90)]
-        timeout: u64,
-    },
-    /// Fetch the answer of a page that `ask` left pending
-    Wait {
-        /// The page id from the `pending` output
-        page_id: String,
-        /// Seconds to wait for the answer before it returns `pending` again
+        /// Seconds to wait for the answer; then the page closes and the result is `timeout`
         #[arg(long, default_value_t = 90)]
         timeout: u64,
     },
@@ -103,15 +95,6 @@ fn run(cmd: Cmd) -> Result<Outcome, Failure> {
             Ok(flow::ask(
                 &mut p,
                 &html,
-                Duration::from_secs(timeout),
-                POLL_INTERVAL,
-            )?)
-        }
-        Cmd::Wait { page_id, timeout } => {
-            let mut p = terminal_presenter()?;
-            Ok(flow::wait_page(
-                &mut p,
-                &page_id,
                 Duration::from_secs(timeout),
                 POLL_INTERVAL,
             )?)
