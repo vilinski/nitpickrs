@@ -76,6 +76,24 @@ button:disabled{opacity:.4;cursor:default}
     }
   }
 
+  // Escape: ask the terminal to close the page's own overlay. The outcome is "dismissed".
+  // Page bridge: agterm.request(cmd, {target, args}). The target is the page's own session.
+  // The ngterm form of this call is unverified.
+  function dismiss() {
+    if (!host) {
+      err.textContent = "No terminal host found (window.agterm or window.ngterm). Cannot close the page.";
+      return;
+    }
+    try {
+      const r = host.request("session.overlay.close", { args: {} });
+      if (r && typeof r.catch === "function") {
+        r.catch(function (e) { err.textContent = "Close failed: " + e; });
+      }
+    } catch (e) {
+      err.textContent = "Close failed: " + e;
+    }
+  }
+
   let lastHeight = -1;
 
   // Fit the floating panel to the content: session.overlay.resize with the page height in points.
@@ -118,6 +136,11 @@ button:disabled{opacity:.4;cursor:default}
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       submit();
+    } else if (e.key === "Escape") {
+      // While an input method composes text, Escape only cancels the composition.
+      if (e.isComposing) { return; }
+      e.preventDefault();
+      dismiss();
     }
   });
   if (!host) { err.textContent = "No terminal host found (window.agterm or window.ngterm)."; }
