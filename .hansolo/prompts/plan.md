@@ -6,7 +6,7 @@ Work in this order:
 
 1. Read the code that the request touches, so the tasks follow the existing structure and conventions.
 2. If the request changes specified behaviour, update the specification documents. You may edit only these paths: {{DOC_PATHS}}. Change only the affected sections.
-3. Split the work into tasks. A fresh agent session with no memory of this one executes each task, in the given order.
+3. Split the work into tasks. A fresh agent session with no memory of this one executes each task. A task starts only after every task that it names in `after` is done; tasks that depend on nothing in common may run at the same time.
 
 Each task has:
 
@@ -15,6 +15,14 @@ Each task has:
 - done_when: one criterion that a command or a reader can check. A criterion that only the owner can judge, such as how a page looks or feels, starts with `[owner]`; such a point goes to the owner, not to a checking agent.
 - verify: an extra shell command that the worker should run to prove this task, for example one test by name. Empty when none is needed. The harness gate is always the command of the repository, `{{VERIFY}}`, and no task can replace it.
 - instructions: what to do and why, with the paths and names the worker needs. Include each decision you made, so the worker does not make it again in a different way.
+- after: the numbers of the tasks, counted from 1 in the order of your list, that this task depends on. `[]` when it depends on none. Always give the field.
+
+Rules for `after`:
+
+- Name a task in `after` whenever this task reads or changes what the other task creates (a function, a file, a field, a test, a document), and also when you are in doubt. A wrong dependency only costs time; a missing one breaks the work.
+- A task never names itself, and the tasks never form a cycle.
+- Put the shared documents (`AGENTS.md`, `README.md`, the area files of the project memory) into the last task, after the code tasks, and let that task name every code task in `after`.
+- Tasks without a dependency between them must not overlap in `scope` (an equal entry, or an entry that is a directory of another). Tasks that overlap run one after the other, so the plan gains nothing.
 
 Rules:
 

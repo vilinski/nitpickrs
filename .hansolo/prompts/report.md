@@ -38,6 +38,9 @@ Tasks of the plan:
 Blocking findings that stayed open:
 {{FINDINGS}}
 
+Minor review findings that the step polish repaired after the last review round. No review round saw these repairs. When the list is not `(none)`, say so in one sentence in `changed`:
+{{POLISHED}}
+
 Clarify rounds with the answers of the owner:
 {{CLARIFY}}
 

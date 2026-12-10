@@ -1,0 +1,44 @@
+{
+  "intent_type": {
+    "type": "choice",
+    "instructions": "What kind of request is this?",
+    "criteria": {
+      "question_or_critique": "A question, a request to evaluate an idea, a request for trade-offs.",
+      "spec_change": "Changes requirements, behaviour, user interface rules or contracts.",
+      "new_task": "New work that fits the existing rules.",
+      "bug_or_polish": "Repairs a deviation from behaviour that is already specified or clearly intended, or a small polish.",
+      "refactor_or_techdebt": "Internal restructuring with no change of external behaviour."
+    }
+  },
+  "blast_radius": {
+    "type": "choice",
+    "instructions": "How far does the change reach in the repository?",
+    "criteria": {
+      "local": "One component, file or endpoint, with no effect on its neighbours.",
+      "shared": "A reused component, a shared module, a schema, a design token.",
+      "cross_cutting": "Architecture, data storage and migrations, public interfaces, security, a whole design system."
+    }
+  },
+  "risk_level": {
+    "type": "choice",
+    "instructions": "How likely is it that the change breaks existing behaviour, tests or invariants?",
+    "criteria": {
+      "low": "A break of existing behaviour, tests or invariants is unlikely.",
+      "medium": "A break of existing behaviour, tests or invariants is possible.",
+      "high": "A break of existing behaviour, tests or invariants is likely."
+    }
+  },
+  "error_cost": {
+    "type": "choice",
+    "instructions": "What is the cost of a mistake in this change?",
+    "criteria": {
+      "low": "A trivial fix or revert.",
+      "medium": "More than a trivial fix, but no cascading edits and no data or contract damage.",
+      "high": "Cascading edits, regressions, data or contract damage."
+    }
+  },
+  "uncertainty": {
+    "type": "noul",
+    "instructions": "Is a wrong reading of this request likely, such that it would cause rework?"
+  }
+}

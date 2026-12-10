@@ -273,3 +273,11 @@ output = "file"
 [roles.check]
 cmd = ["codex", "exec", "--output-schema", "{schema_file}", "-o", "{out_file}", "-s", "workspace-write"]
 output = "file"
+
+# hansolo init --upgrade: tables and keys of the preset that this config does not set. Remove "# " to use one.
+
+# [limits]
+# keep_awake = true
+
+# [review]
+# polish_max = 5

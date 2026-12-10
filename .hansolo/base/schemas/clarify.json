@@ -1,0 +1,127 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "answer",
+    "affected",
+    "pros",
+    "cons",
+    "questions",
+    "rethink",
+    "proposed_default",
+    "assumptions"
+  ],
+  "properties": {
+    "answer": {
+      "type": "string"
+    },
+    "affected": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "pros": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "cons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "importance",
+          "options",
+          "recommended",
+          "reason",
+          "irreversible",
+          "changes_scope"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "importance": {
+            "type": "string",
+            "enum": [
+              "blocker",
+              "major",
+              "minor"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "label",
+                "pros",
+                "cons",
+                "cost",
+                "lock_in"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "pros": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "cons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "cost": {
+                  "type": "string"
+                },
+                "lock_in": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "recommended": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "irreversible": {
+            "type": "boolean"
+          },
+          "changes_scope": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "rethink": {
+      "type": "boolean"
+    },
+    "proposed_default": {
+      "type": "string"
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

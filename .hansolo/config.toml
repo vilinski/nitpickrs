@@ -309,3 +309,11 @@ output = "json_lines"
 json_path = "structured_output"
 cost_path = "total_cost_usd"
 usage_path = "rate_limit_info.unifiedWindows"
+
+# hansolo init --upgrade: tables and keys of the preset that this config does not set. Remove "# " to use one.
+
+# [limits]
+# keep_awake = true
+
+# [review]
+# polish_max = 5
