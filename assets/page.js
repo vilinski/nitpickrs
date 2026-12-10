@@ -46,23 +46,70 @@
   }
 
   let lastHeight = -1;
+  let run = 0;
 
-  // Fit the floating panel to the content: session.overlay.resize with the page height in points.
-  // The target is the page's own session. A failed resize is ignored: the panel keeps its percent size.
-  // The ngterm form of this call is unverified.
+  // Collect the entries of every "htmlOverlays" array, at any depth of the tree reply.
+  function overlays(node, out) {
+    if (node && typeof node === "object") {
+      Object.keys(node).forEach(function (k) {
+        if (k === "htmlOverlays" && Array.isArray(node[k])) {
+          node[k].forEach(function (o) { out.push(o); });
+        }
+        overlays(node[k], out);
+      });
+    }
+    return out;
+  }
+
+  // True when the entry is this page's own panel. The key is the page title: the page has no URL
+  // (location.href is about:blank) and the bridge exposes no page id, but "title" of an
+  // htmlOverlays entry is the document title. Two panels with one title give no single match.
+  function isOwn(o) {
+    const title = document.title.trim();
+    return title !== "" && !!o && typeof o.title === "string" && o.title.trim() === title;
+  }
+
+  // The zoom of this page's own panel. 1 when it is not readable.
+  function zoomOf(tree) {
+    const own = overlays(tree, []).filter(isOwn);
+    const z = own.length === 1 ? own[0].zoom : NaN;
+    return typeof z === "number" && isFinite(z) && z > 0 ? z : 1;
+  }
+
+  // Fit the floating panel to the content: session.overlay.resize with the height in points.
+  // The height in CSS pixels is multiplied by the page zoom, which is read again on every run.
+  // The target is the page's own session. A failed resize is ignored: the panel keeps its size.
+  // The ngterm form of these calls is unverified.
   function fit() {
     if (!host) { return; }
-    const h = Math.ceil(document.body.getBoundingClientRect().height);
-    if (h === lastHeight) { return; }
-    lastHeight = h;
-    try {
-      const r = host.request("session.overlay.resize", { args: { height: h } });
-      if (r && typeof r.catch === "function") {
-        r.catch(function () {});
+    const mine = ++run;
+    function apply(zoom) {
+      // An older run must not overwrite the zoom of a newer one.
+      if (mine !== run) { return; }
+      const h = Math.ceil(document.body.getBoundingClientRect().height * zoom);
+      if (h === lastHeight) { return; }
+      lastHeight = h;
+      try {
+        const r = host.request("session.overlay.resize", { args: { height: h } });
+        if (r && typeof r.catch === "function") {
+          r.catch(function () {});
+        }
+      } catch (e) {
+        // ignored on purpose
       }
-    } catch (e) {
-      // ignored on purpose
     }
+    let t;
+    try {
+      t = host.request("tree");
+    } catch (e) {
+      apply(1);
+      return;
+    }
+    Promise.resolve(t).then(function (tree) {
+      let z = 1;
+      try { z = zoomOf(tree); } catch (e) { z = 1; }
+      apply(z);
+    }, function () { apply(1); });
   }
 
   inputs.forEach(function (i) {
@@ -98,4 +145,6 @@
   update();
   fit();
   if (window.ResizeObserver) { new ResizeObserver(fit).observe(document.body); }
+  // A zoom change can change the viewport without a change of the body height in CSS pixels.
+  window.addEventListener("resize", fit);
 })();
