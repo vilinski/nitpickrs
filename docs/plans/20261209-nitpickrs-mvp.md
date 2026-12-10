@@ -38,15 +38,24 @@ later.
 
   One presenter uses a name table for both. Detection tries agterm first, then ngterm.
   The page uses the page object that exists.
-- **Waiting (R-1):** `nitpickrs ask` does not use `--block`, because a coding agent's shell call
-  ends after about 2 minutes. It opens the page, polls the result until `--timeout`, and else
-  returns `pending` with the page id. `nitpickrs wait PAGE_ID` fetches the answer later.
-- **Closing (R-6):** the overlay must not stay open after the human is done, because it blocks the
+- **Waiting (R-1, changed by R-8):** `nitpickrs ask` does not use `--block`, because a coding
+  agent's shell call ends after about 2 minutes. It opens the page and polls the result until
+  `--timeout`. Then it closes the page and returns `timeout`. A late answer is not possible:
+  the agent asks again. There is no `wait` command (decision of the owner in R-8).
+  The agent must keep `--timeout` below the limit of its own shell call. If that call is stopped
+  first, the overlay stays open and nobody can fetch its answer.
+- **Closing (R-6, R-8):** the overlay must not stay open after `ask` ends, because it blocks the
   overlay slot of the session for the next `ask`.
-  - Send: `ask` or `wait` reads the submitted value first and then closes the overlay with
+  - Send: `ask` reads the submitted value first and then closes the overlay with
     `session overlay close`. This order cannot lose the answer. A failed close is ignored:
     the answer and the exit code stay the same.
-  - A page that is sent after `ask` returned `pending` stays open until `wait` fetches the answer.
+  - Timeout (R-8): `ask` closes its own overlay and then reads the result one more time.
+    A valid answer from the last second is returned as `answered`. Everything else is `timeout`:
+    a page that is still open, a failed close, a failed second read, an invalid value, and also
+    `dismissed`, because the terminal reports a page that `ask` closed as dismissed.
+    An unfinished note is lost.
+  - Read error (R-8): when the result cannot be read while `ask` waits, `ask` closes its own
+    overlay too. The error text and the exit code stay the same.
   - Escape: the page asks the terminal to close its own overlay (`session.overlay.close`).
     The outcome is `dismissed` (exit 2), the same as a click on the close button of the panel.
     Escape also works in the note field, and it discards the note.
@@ -126,10 +135,10 @@ An answer with only a note has an empty `q1`, for example `{"q1":[],"note":"..."
 ```json
 {"status":"answered","a":{"q1":["redis"],"note":"only prod"}}
 {"status":"dismissed"}
-{"status":"pending","page":"PAGE_ID"}
+{"status":"timeout"}
 ```
 Exit codes: 0 answered, 2 dismissed, 3 no terminal found or overlay slot taken,
-4 still pending, 1 any other error.
+4 timeout (R-8), 1 any other error.
 
 ## Steps
 
@@ -148,8 +157,7 @@ answer the protocol questions, and the MVP polls instead of `--block`.
 ### 3. MVP: ask
 Parser for the input format, page template, option cards (label, subtitle, pros, cons,
 recommended), single and multi select, free note.
-`nitpickrs ask FILE [--timeout SECS]` and `nitpickrs wait PAGE_ID [--timeout SECS]`
-(default 90 seconds). Presenter trait with one terminal presenter for agterm and ngterm.
+`nitpickrs ask FILE [--timeout SECS]` (default 90 seconds). Presenter trait with one terminal presenter for agterm and ngterm.
 Tests: parser, page golden file, answer JSON, name table of both terminals.
 No test needs a terminal. R-1 builds only this step; steps 1, 2 and 4 to 7 stay open.
 
