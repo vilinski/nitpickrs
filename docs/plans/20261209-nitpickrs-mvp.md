@@ -41,6 +41,19 @@ later.
 - **Waiting (R-1):** `nitpickrs ask` does not use `--block`, because a coding agent's shell call
   ends after about 2 minutes. It opens the page, polls the result until `--timeout`, and else
   returns `pending` with the page id. `nitpickrs wait PAGE_ID` fetches the answer later.
+- **Closing (R-6):** the overlay must not stay open after the human is done, because it blocks the
+  overlay slot of the session for the next `ask`.
+  - Send: `ask` or `wait` reads the submitted value first and then closes the overlay with
+    `session overlay close`. This order cannot lose the answer. A failed close is ignored:
+    the answer and the exit code stay the same.
+  - A page that is sent after `ask` returned `pending` stays open until `wait` fetches the answer.
+  - Escape: the page asks the terminal to close its own overlay (`session.overlay.close`).
+    The outcome is `dismissed` (exit 2), the same as a click on the close button of the panel.
+    Escape also works in the note field, and it discards the note.
+  - A failed Send or a failed Escape keeps the page open and shows the error text.
+  - A dismissed page is already closed, so nitpickrs sends no close command for it.
+  - The ngterm branch uses the same commands through the name table. It is not checked on a real
+    ngterm (decision of the owner); agterm comes first.
 - **License (R-1):** `MIT OR Apache-2.0`.
 - **Mermaid:** `mermaid-rs-renderer` (crate, SVG output, no browser). Fallback: the agent writes
   inline SVG with `data-id` attributes.
