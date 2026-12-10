@@ -59,39 +59,35 @@ button:disabled{opacity:.4;cursor:default}
     send.disabled = checked().length === 0 && note.value.trim() === "";
   }
 
-  function submit() {
-    if (send.disabled) { return; }
-    if (!host) {
-      err.textContent = "No terminal host found (window.agterm or window.ngterm). Cannot send the answer.";
-      return;
-    }
-    const a = { q1: checked() };
-    const n = note.value.trim();
-    if (n !== "") { a.note = n; }
-    // Page bridge: agterm.request(cmd, {target, args}). The target is the page's own session.
-    // The ngterm form of this call is unverified.
-    const r = host.request("session.overlay.submit", { args: { value: JSON.stringify(a) } });
-    if (r && typeof r.catch === "function") {
-      r.catch(function (e) { err.textContent = "Send failed: " + e; });
-    }
-  }
-
-  // Escape: ask the terminal to close the page's own overlay. The outcome is "dismissed".
   // Page bridge: agterm.request(cmd, {target, args}). The target is the page's own session.
   // The ngterm form of this call is unverified.
-  function dismiss() {
+  // A failed request, rejected or thrown, shows its text in the error line.
+  function call(cmd, args, action, failed) {
     if (!host) {
-      err.textContent = "No terminal host found (window.agterm or window.ngterm). Cannot close the page.";
+      err.textContent = "No terminal host found (window.agterm or window.ngterm). Cannot " + action + ".";
       return;
     }
     try {
-      const r = host.request("session.overlay.close", { args: {} });
+      const r = host.request(cmd, { args: args });
       if (r && typeof r.catch === "function") {
-        r.catch(function (e) { err.textContent = "Close failed: " + e; });
+        r.catch(function (e) { err.textContent = failed + e; });
       }
     } catch (e) {
-      err.textContent = "Close failed: " + e;
+      err.textContent = failed + e;
     }
+  }
+
+  function submit() {
+    if (send.disabled) { return; }
+    const a = { q1: checked() };
+    const n = note.value.trim();
+    if (n !== "") { a.note = n; }
+    call("session.overlay.submit", { value: JSON.stringify(a) }, "send the answer", "Send failed: ");
+  }
+
+  // Escape: ask the terminal to close the page's own overlay. The outcome is "dismissed".
+  function dismiss() {
+    call("session.overlay.close", {}, "close the page", "Close failed: ");
   }
 
   let lastHeight = -1;

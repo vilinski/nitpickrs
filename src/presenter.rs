@@ -210,19 +210,45 @@ fn failure_text<T>(reply: Option<&Reply<T>>, out: &RunOutput) -> String {
         .unwrap_or_else(|| out.stdout.trim().to_string())
 }
 
-/// True when some `htmlOverlays` list in the tree holds an overlay with the id `page`.
-fn has_html_overlay(tree: &serde_json::Value, page: &str) -> bool {
-    match tree {
-        serde_json::Value::Object(map) => map.iter().any(|(key, value)| {
-            let listed = key == "htmlOverlays"
-                && value.as_array().is_some_and(|list| {
-                    list.iter()
-                        .any(|o| o.get("id").and_then(serde_json::Value::as_str) == Some(page))
-                });
-            listed || has_html_overlay(value, page)
-        }),
-        serde_json::Value::Array(list) => list.iter().any(|v| has_html_overlay(v, page)),
-        _ => false,
+#[derive(Deserialize)]
+struct TreeResult {
+    tree: TreeRoot,
+}
+
+#[derive(Deserialize)]
+struct TreeRoot {
+    #[serde(default)]
+    workspaces: Vec<TreeWorkspace>,
+}
+
+#[derive(Deserialize)]
+struct TreeWorkspace {
+    #[serde(default)]
+    sessions: Vec<TreeSession>,
+}
+
+#[derive(Deserialize)]
+struct TreeSession {
+    id: String,
+    #[serde(default, rename = "htmlOverlays")]
+    html_overlays: Vec<TreeOverlay>,
+}
+
+#[derive(Deserialize)]
+struct TreeOverlay {
+    id: String,
+}
+
+impl TreeRoot {
+    /// True unless the tree shows that the slot of `session` holds an overlay other than `page`.
+    /// `tree --json` lists only the frontmost window. A session that is not in the list may live
+    /// in another window, so the tree cannot prove that a foreign overlay is open there.
+    fn may_close(&self, session: &str, page: &str) -> bool {
+        self.workspaces
+            .iter()
+            .flat_map(|w| &w.sessions)
+            .find(|s| s.id == session)
+            .is_none_or(|s| s.html_overlays.iter().any(|o| o.id == page))
     }
 }
 
@@ -377,16 +403,19 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
     }
 
     fn close_overlay(&mut self, page: &str) {
-        // UNVERIFIED: the form `tree --json` with `htmlOverlays[].id` is taken from the
-        // agterm reference, and the form `session overlay close --target SESSION` is assumed.
-        // `close` has no page id, so it closes whatever overlay is in the slot. Close only
-        // when the tree still shows this page. Without that proof, do nothing.
+        // UNVERIFIED: the form `tree --json` with `result.tree.workspaces[].sessions[].
+        // htmlOverlays[].id` is taken from the agterm reference, and the form `session overlay
+        // close --target SESSION` is assumed. `close` has no page id, so it closes whatever
+        // overlay is in the slot. Close unless the tree shows a different overlay in the
+        // session of this presenter. Without a readable tree, do nothing.
         let tree_args = vec!["tree".to_string(), "--json".into()];
         let Ok(out) = self.run(&tree_args) else {
             return;
         };
-        let still_open = serde_json::from_str::<serde_json::Value>(out.stdout.trim())
-            .is_ok_and(|tree| has_html_overlay(&tree, page));
+        let still_open = serde_json::from_str::<Reply<TreeResult>>(out.stdout.trim())
+            .ok()
+            .and_then(|r| r.result)
+            .is_some_and(|r| r.tree.may_close(&self.session, page));
         if !still_open {
             return;
         }

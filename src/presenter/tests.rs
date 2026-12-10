@@ -362,13 +362,19 @@ fn close_removes_only_the_matching_dir() {
     assert_eq!(root.entries().len(), 2);
 }
 
-/// The raw reply of `tree --json` with one overlay page in a session.
+/// The raw reply of `tree --json` with one overlay page in the session `sess1`.
+/// Another session sits next to it, as in the real reply.
 fn tree_reply(page: Option<&str>) -> String {
-    let overlays = page.map_or(String::new(), |id| format!(r#"{{"id":"{id}"}}"#));
+    let overlays = page.map_or(String::new(), |id| {
+        format!(r#"{{"id":"{id}","kind":"html"}}"#)
+    });
     format!(
-        r#"{{"ok":true,"result":{{"windows":[{{"sessions":[{{"id":"sess1","htmlOverlays":[{overlays}]}}]}}]}}}}"#
+        r#"{{"ok":true,"result":{{"tree":{{"workspaces":[{{"id":"ws1","name":"main","sessions":[{{"id":"other","title":"zsh","htmlOverlays":[]}},{{"id":"sess1","title":"zsh","htmlOverlays":[{overlays}]}}]}}]}}}}}}"#
     )
 }
+
+/// The raw reply of `tree --json` for the frontmost window, which holds only other sessions.
+const TREE_OTHER_WINDOW: &str = r#"{"ok":true,"result":{"tree":{"workspaces":[{"id":"ws9","name":"main","sessions":[{"id":"elsewhere","title":"zsh","htmlOverlays":[{"id":"p2"}]}]}]}}}"#;
 
 #[test]
 fn close_overlay_runs_the_close_command_for_each_terminal() {
@@ -398,6 +404,19 @@ fn close_overlay_leaves_a_different_page_alone() {
 }
 
 #[test]
+fn close_overlay_closes_when_the_session_is_in_another_window() {
+    let root = Root::new("closewin");
+    let f = FakeRunner::new(vec![ok(TREE_OTHER_WINDOW), ok("")]);
+    presenter(&f, &root).close_overlay("p1");
+    let calls = f.calls.borrow();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        calls[1].1,
+        ["session", "overlay", "close", "--target", "sess1"]
+    );
+}
+
+#[test]
 fn close_overlay_leaves_an_empty_slot_alone() {
     let root = Root::new("closeempty");
     let f = FakeRunner::new(vec![ok(&tree_reply(None))]);
@@ -410,14 +429,15 @@ fn close_overlay_does_not_close_when_the_tree_is_unreadable() {
     let root = Root::new("closebad");
     let f = FakeRunner::new(vec![
         ok("not json"),
+        ok(r#"{"ok":true,"result":{"windows":[]}}"#),
         fail("boom"),
         Err(io::Error::from(io::ErrorKind::NotFound)),
     ]);
     let mut p = presenter(&f, &root);
-    for _ in 0..3 {
+    for _ in 0..4 {
         p.close_overlay("p1");
     }
-    assert_eq!(f.calls.borrow().len(), 3);
+    assert_eq!(f.calls.borrow().len(), 4);
 }
 
 #[test]
