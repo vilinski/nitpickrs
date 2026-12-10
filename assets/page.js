@@ -61,19 +61,16 @@
     return out;
   }
 
-  // True when the entry is this page's own panel. The key is the page title: the page has no URL
-  // (location.href is about:blank) and the bridge exposes no page id, but "title" of an
-  // htmlOverlays entry is the document title. Two panels with one title give no single match.
-  function isOwn(o) {
-    const title = document.title.trim();
-    return title !== "" && !!o && typeof o.title === "string" && o.title.trim() === title;
-  }
-
-  // The zoom of this page's own panel. 1 when it is not readable.
+  // The page zoom. agterm has one page zoom for every HTML overlay of the app, so the zoom of
+  // the first htmlOverlays entry with a finite number above 0 is the zoom of this page too.
+  // The own entry is not looked up: the page has no URL (location.href is about:blank), the
+  // bridge exposes no page id, and a title match fails when two pages have one title.
+  // 1 when no entry has a usable zoom.
   function zoomOf(tree) {
-    const own = overlays(tree, []).filter(isOwn);
-    const z = own.length === 1 ? own[0].zoom : NaN;
-    return typeof z === "number" && isFinite(z) && z > 0 ? z : 1;
+    const found = overlays(tree, []).find(function (o) {
+      return !!o && typeof o.zoom === "number" && isFinite(o.zoom) && o.zoom > 0;
+    });
+    return found ? found.zoom : 1;
   }
 
   // Fit the floating panel to the content: session.overlay.resize with the height in points.

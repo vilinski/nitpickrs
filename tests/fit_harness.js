@@ -65,8 +65,8 @@ const panel = (title, zoom) => ({ title, zoom });
 const cases = [];
 const test = (name, fn) => cases.push([name, fn]);
 
-test("one own panel: height is multiplied by its zoom", async () => {
-  const p = load({ reply: () => ({ sessions: [{ htmlOverlays: [panel("Q", 2), panel("Other", 3)] }] }) });
+test("the first entry decides: height is multiplied by its zoom", async () => {
+  const p = load({ reply: () => ({ sessions: [{ htmlOverlays: [panel("Other", 2), panel("Q", 3)] }] }) });
   await flush();
   assert.deepEqual(p.resizes, [200]);
 });
@@ -77,27 +77,42 @@ test("the height is rounded up after the multiplication", async () => {
   assert.deepEqual(p.resizes, [151]);
 });
 
-test("two panels with the same title: zoom 1", async () => {
+test("two panels with the same title: zoom of the first entry", async () => {
   const p = load({ reply: () => ({ htmlOverlays: [panel("Q", 2), panel("Q", 3)] }) });
   await flush();
-  assert.deepEqual(p.resizes, [100]);
+  assert.deepEqual(p.resizes, [200]);
 });
 
-test("no panel with the page title: zoom 1", async () => {
+test("no panel with the page title: zoom of the first entry", async () => {
   const p = load({ reply: () => ({ htmlOverlays: [panel("Other", 2)] }) });
   await flush();
-  assert.deepEqual(p.resizes, [100]);
+  assert.deepEqual(p.resizes, [200]);
 });
 
-test("an empty page title never matches: zoom 1", async () => {
-  const p = load({ title: " ", reply: () => ({ htmlOverlays: [panel("", 2), panel(" ", 2)] }) });
+test("empty titles do not matter: zoom of the first entry", async () => {
+  const p = load({ title: " ", reply: () => ({ htmlOverlays: [panel("", 2), panel(" ", 3)] }) });
   await flush();
-  assert.deepEqual(p.resizes, [100]);
+  assert.deepEqual(p.resizes, [200]);
+});
+
+test("an entry without a title still gives its zoom", async () => {
+  const p = load({ reply: () => ({ htmlOverlays: [{ zoom: 2 }] }) });
+  await flush();
+  assert.deepEqual(p.resizes, [200]);
+});
+
+test("entries without a valid zoom are skipped: first valid zoom", async () => {
+  const bad = [{ title: "Q" }, { title: "Q", zoom: 0 }, { title: "Q", zoom: -1 },
+    { title: "Q", zoom: "2" }, { title: "Q", zoom: null }, { title: "Q", zoom: Infinity },
+    { title: "Q", zoom: NaN }, null];
+  const p = load({ reply: () => ({ htmlOverlays: [...bad, panel("Other", 2), panel("Q", 3)] }) });
+  await flush();
+  assert.deepEqual(p.resizes, [200]);
 });
 
 for (const [name, zoom] of [["missing", undefined], ["zero", 0], ["negative", -2],
   ["string", "2"], ["null", null], ["infinite", Infinity]]) {
-  test(`${name} zoom: zoom 1`, async () => {
+  test(`${name} zoom in the only entry: zoom 1`, async () => {
     const p = load({ reply: () => ({ htmlOverlays: [{ title: "Q", zoom }] }) });
     await flush();
     assert.deepEqual(p.resizes, [100]);

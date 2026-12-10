@@ -101,9 +101,13 @@ fn page_resizes_panel_to_content() {
     let html = page_of("ask.md");
     assert!(html.contains("session.overlay.resize"));
     assert!(html.contains("{ args: { height:"));
-    // The zoom of the own panel comes from the tree reply, on every run.
+    // The page zoom comes from the tree reply, on every run. It is one value for all HTML
+    // overlays, so the first valid entry counts and no title match is made.
     assert!(html.contains("host.request(\"tree\")"));
     assert!(html.contains("htmlOverlays"));
+    assert!(html.contains("o.zoom > 0"));
+    assert!(!html.contains("isOwn"));
+    assert!(!html.contains("document.title"));
     assert!(html.contains("getBoundingClientRect().height * zoom"));
     // A zoom change can change the viewport without a body height change.
     assert!(html.contains("addEventListener(\"resize\", fit)"));
