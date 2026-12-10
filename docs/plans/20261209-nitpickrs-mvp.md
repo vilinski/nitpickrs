@@ -26,7 +26,8 @@ later.
   own panel, so the panel fits the content. agterm caps the panel at 80% of the session; longer
   content scrolls inside the panel. A failed resize is ignored: the panel keeps its current size.
   The resize height is in points, but the page measures CSS pixels, so the page multiplies its
-  content height by the zoom of its own panel (R-7). It reads the zoom from `htmlOverlays[].zoom`
+  content height by the page zoom, which is one value for all HTML overlays (R-7).
+  It reads the zoom from `htmlOverlays[].zoom` (the first entry with a valid zoom counts)
   in the reply to the `tree` request, again before each fit, so the panel also follows a zoom
   change in an open page. Without a readable zoom the page uses 1.
   The panel width stays 768 points at each zoom.
