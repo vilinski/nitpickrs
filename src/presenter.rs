@@ -102,6 +102,10 @@ pub trait Presenter {
     ///
     /// Returns [`PresentError`] when the terminal cannot report the state of the page.
     fn poll(&mut self, page: &str) -> Result<PageState, PresentError>;
+    /// Closes the overlay panel of a page that was submitted. Best effort, never fails.
+    ///
+    /// Call it only after the submitted value was read. It does not touch the temp files.
+    fn close_overlay(&mut self, page: &str);
     /// Removes the temp files of the page. Best effort, never fails.
     fn close(&mut self, page: &str);
 }
@@ -352,6 +356,19 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
                 other.unwrap_or("none")
             ))),
         }
+    }
+
+    fn close_overlay(&mut self, _page: &str) {
+        // UNVERIFIED: the form `session overlay close --target SESSION` is assumed.
+        // It is not known whether `close` accepts a page id, so none is passed.
+        let args = vec![
+            "session".to_string(),
+            "overlay".into(),
+            "close".into(),
+            "--target".into(),
+            self.session.clone(),
+        ];
+        let _ = self.run(&args);
     }
 
     fn close(&mut self, page: &str) {

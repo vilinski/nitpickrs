@@ -361,3 +361,36 @@ fn close_removes_only_the_matching_dir() {
     p.close("unknown");
     assert_eq!(root.entries().len(), 2);
 }
+
+#[test]
+fn close_overlay_runs_the_close_command_for_each_terminal() {
+    for (terminal, program) in [(&TERMINALS[0], "agtermctl"), (&TERMINALS[1], "ngtermctl")] {
+        let root = Root::new("closeov");
+        let f = FakeRunner::new(vec![ok("")]);
+        let mut p = TerminalPresenter::with_runner(terminal, "sess1".into(), &f, root.0.clone());
+        p.close_overlay("p1");
+        let calls = f.calls.borrow();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, program);
+        assert_eq!(
+            calls[0].1,
+            ["session", "overlay", "close", "--target", "sess1"]
+        );
+    }
+}
+
+#[test]
+fn close_overlay_ignores_failures() {
+    let root = Root::new("closefail");
+    let f = FakeRunner::new(vec![
+        fail("no overlay"),
+        exit_with(r#"{"error":"no overlay","ok":false}"#),
+        Err(io::Error::from(io::ErrorKind::NotFound)),
+        Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+    ]);
+    let mut p = presenter(&f, &root);
+    for _ in 0..4 {
+        p.close_overlay("p1");
+    }
+    assert_eq!(f.calls.borrow().len(), 4);
+}

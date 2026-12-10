@@ -45,7 +45,9 @@ pub fn ask(
 
 /// Polls a page at least once, then until `timeout` has passed.
 ///
-/// A final outcome (answered or dismissed) closes the page.
+/// A submitted page is parsed first, then its overlay is closed, then its temp files are removed.
+/// This also happens when the submitted value is invalid, because the human is done.
+/// A dismissed page is already closed, so only its temp files are removed.
 /// `Pending` leaves the page open for a later `wait`.
 ///
 /// # Errors
@@ -62,6 +64,7 @@ pub fn wait_page(
         match p.poll(page)? {
             PageState::Submitted(value) => {
                 let answer = parse_submitted(&value);
+                p.close_overlay(page);
                 p.close(page);
                 return Ok(Outcome::Answered { a: answer? });
             }
@@ -108,6 +111,9 @@ mod tests {
             self.calls.push(format!("poll {page}"));
             Ok(self.states.pop_front().unwrap_or(PageState::Open))
         }
+        fn close_overlay(&mut self, page: &str) {
+            self.calls.push(format!("close_overlay {page}"));
+        }
         fn close(&mut self, page: &str) {
             self.calls.push(format!("close {page}"));
         }
@@ -116,8 +122,16 @@ mod tests {
     const LONG: Duration = Duration::from_secs(60);
     const NONE: Duration = Duration::ZERO;
 
+    /// The number of temp file removals (`close`, not `close_overlay`).
     fn closes(f: &Fake) -> usize {
-        f.calls.iter().filter(|c| c.starts_with("close")).count()
+        f.calls.iter().filter(|c| c.starts_with("close ")).count()
+    }
+
+    fn overlay_closes(f: &Fake) -> usize {
+        f.calls
+            .iter()
+            .filter(|c| c.starts_with("close_overlay "))
+            .count()
     }
 
     #[test]
@@ -135,18 +149,26 @@ mod tests {
         assert_eq!(a.note.as_deref(), Some("n"));
         assert_eq!(
             f.calls,
-            ["open", "poll p1", "poll p1", "poll p1", "close p1"]
+            [
+                "open",
+                "poll p1",
+                "poll p1",
+                "poll p1",
+                "close_overlay p1",
+                "close p1"
+            ]
         );
     }
 
     #[test]
-    fn dismissed_closes_once() {
+    fn dismissed_removes_files_but_sends_no_overlay_close() {
         let mut f = Fake::new(vec![PageState::Dismissed]);
         assert_eq!(
             wait_page(&mut f, "p1", LONG, NONE).unwrap(),
             Outcome::Dismissed
         );
         assert_eq!(closes(&f), 1);
+        assert_eq!(overlay_closes(&f), 0);
     }
 
     #[test]
@@ -157,6 +179,7 @@ mod tests {
             Outcome::Pending { page: "p1".into() }
         );
         assert_eq!(f.calls, ["poll p1"]);
+        assert_eq!(overlay_closes(&f), 0);
     }
 
     #[test]
@@ -173,6 +196,7 @@ mod tests {
         let e = wait_page(&mut f, "p1", LONG, NONE).unwrap_err();
         assert!(matches!(e, FlowError::Answer(_)));
         assert_eq!(e.exit_code(), 1);
+        assert_eq!(overlay_closes(&f), 1);
         assert_eq!(closes(&f), 1);
     }
 
@@ -186,6 +210,7 @@ mod tests {
             fn poll(&mut self, _: &str) -> Result<PageState, PresentError> {
                 unreachable!()
             }
+            fn close_overlay(&mut self, _: &str) {}
             fn close(&mut self, _: &str) {}
         }
         let e = ask(&mut Bad, "x", NONE, NONE).unwrap_err();
