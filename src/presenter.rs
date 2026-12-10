@@ -104,7 +104,9 @@ pub trait Presenter {
     fn poll(&mut self, page: &str) -> Result<PageState, PresentError>;
     /// Closes the overlay panel of a page that was submitted. Best effort, never fails.
     ///
-    /// Call it only after the submitted value was read. It does not touch the temp files.
+    /// Call it only after the submitted value was read. It closes the panel only when
+    /// the overlay in the slot is still this page, so it never closes a newer page.
+    /// It does not touch the temp files.
     fn close_overlay(&mut self, page: &str);
     /// Removes the temp files of the page. Best effort, never fails.
     fn close(&mut self, page: &str);
@@ -206,6 +208,22 @@ fn failure_text<T>(reply: Option<&Reply<T>>, out: &RunOutput) -> String {
         .map(str::to_string)
         .or_else(|| Some(out.stderr.trim().to_string()).filter(|e| !e.is_empty()))
         .unwrap_or_else(|| out.stdout.trim().to_string())
+}
+
+/// True when some `htmlOverlays` list in the tree holds an overlay with the id `page`.
+fn has_html_overlay(tree: &serde_json::Value, page: &str) -> bool {
+    match tree {
+        serde_json::Value::Object(map) => map.iter().any(|(key, value)| {
+            let listed = key == "htmlOverlays"
+                && value.as_array().is_some_and(|list| {
+                    list.iter()
+                        .any(|o| o.get("id").and_then(serde_json::Value::as_str) == Some(page))
+                });
+            listed || has_html_overlay(value, page)
+        }),
+        serde_json::Value::Array(list) => list.iter().any(|v| has_html_overlay(v, page)),
+        _ => false,
+    }
 }
 
 impl<R: Runner> TerminalPresenter<R> {
@@ -358,9 +376,20 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
         }
     }
 
-    fn close_overlay(&mut self, _page: &str) {
-        // UNVERIFIED: the form `session overlay close --target SESSION` is assumed.
-        // It is not known whether `close` accepts a page id, so none is passed.
+    fn close_overlay(&mut self, page: &str) {
+        // UNVERIFIED: the form `tree --json` with `htmlOverlays[].id` is taken from the
+        // agterm reference, and the form `session overlay close --target SESSION` is assumed.
+        // `close` has no page id, so it closes whatever overlay is in the slot. Close only
+        // when the tree still shows this page. Without that proof, do nothing.
+        let tree_args = vec!["tree".to_string(), "--json".into()];
+        let Ok(out) = self.run(&tree_args) else {
+            return;
+        };
+        let still_open = serde_json::from_str::<serde_json::Value>(out.stdout.trim())
+            .is_ok_and(|tree| has_html_overlay(&tree, page));
+        if !still_open {
+            return;
+        }
         let args = vec![
             "session".to_string(),
             "overlay".into(),
