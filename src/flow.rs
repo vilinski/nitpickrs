@@ -53,8 +53,6 @@ pub fn ask(
 /// When the time is up, the overlay is closed, the page is polled one last time
 /// and the temp files are removed. The result is [`Outcome::Timeout`],
 /// or [`Outcome::Answered`] when that last poll shows a valid answer.
-/// When a poll fails, the overlay is closed and the temp files are removed, too,
-/// because nobody can fetch the answer of a page that stays open.
 ///
 /// # Errors
 ///
@@ -67,15 +65,7 @@ fn wait_page(
 ) -> Result<Outcome, FlowError> {
     let start = Instant::now();
     loop {
-        let state = match p.poll(page) {
-            Ok(state) => state,
-            Err(e) => {
-                p.close_overlay(page);
-                p.close(page);
-                return Err(e.into());
-            }
-        };
-        match state {
+        match p.poll(page)? {
             PageState::Submitted(value) => {
                 let answer = parse_submitted(&value);
                 p.close_overlay(page);
@@ -266,18 +256,6 @@ mod tests {
             Outcome::Timeout
         );
         assert_eq!(f.calls, TIMEOUT_CALLS);
-    }
-
-    #[test]
-    fn poll_error_in_the_loop_closes_overlay_and_files_and_is_returned() {
-        let mut f = Fake::with(vec![Err(PresentError::Failed("boom".into()))]);
-        let e = ask(&mut f, "<html>", LONG, NONE).unwrap_err();
-        assert!(matches!(
-            &e,
-            FlowError::Present(PresentError::Failed(m)) if m == "boom"
-        ));
-        assert_eq!(e.exit_code(), 1);
-        assert_eq!(f.calls, ["open", "poll p1", "close_overlay p1", "close p1"]);
     }
 
     #[test]

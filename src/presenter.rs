@@ -104,8 +104,8 @@ pub trait Presenter {
     fn poll(&mut self, page: &str) -> Result<PageState, PresentError>;
     /// Closes the overlay panel of a page. Best effort, never fails.
     ///
-    /// `ask` calls it after the submitted value was read, at the timeout and after a
-    /// read error. It closes the panel only when the overlay in the slot is still
+    /// `ask` calls it after the submitted value was read and at the timeout.
+    /// It closes the panel only when the overlay in the slot is still
     /// this page, so it never closes a newer page.
     /// It does not touch the temp files.
     fn close_overlay(&mut self, page: &str);

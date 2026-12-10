@@ -54,8 +54,6 @@ later.
     a page that is still open, a failed close, a failed second read, an invalid value, and also
     `dismissed`, because the terminal reports a page that `ask` closed as dismissed.
     An unfinished note is lost.
-  - Read error (R-8): when the result cannot be read while `ask` waits, `ask` closes its own
-    overlay too. The error text and the exit code stay the same.
   - Escape: the page asks the terminal to close its own overlay (`session.overlay.close`).
     The outcome is `dismissed` (exit 2), the same as a click on the close button of the panel.
     Escape also works in the note field, and it discards the note.
