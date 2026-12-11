@@ -38,6 +38,7 @@ class Element {
     this.attrs = {};
     this.cls = new Set();
     this.listeners = {};
+    this.scrolls = [];
     this.hidden = false;
     this.value = "";
     this.id = "";
@@ -66,6 +67,7 @@ class Element {
   hasAttribute(n) { return n in this.attrs; }
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
   focus() { this.doc.activeElement = this; }
+  scrollIntoView(opts) { this.scrolls.push(opts); }
   insertBefore(node, ref) {
     // As in a browser: a node inserted before itself stays where it is.
     if (ref === node) { ref = node.nextSibling; }
@@ -224,7 +226,8 @@ function load({ host = true, timeout = 90, mode = "ok" } = {}) {
       return byId("queue").children.map((li) => ({
         q: (li.children.find((c) => c.classList.contains("q")) || { textContent: null }).textContent,
         n: li.children.find((c) => c.classList.contains("n")).textContent,
-        rm: li.children.find((c) => c.tagName === "BUTTON"),
+        ed: li.children.find((c) => c.classList.contains("ed")),
+        rm: li.children.find((c) => c.classList.contains("rm")),
       }));
     },
     text: (id) => byId(id).textContent,
@@ -366,7 +369,7 @@ test("the queue text is set with textContent: markup stays text", () => {
   const p = load();
   p.add(p.$("p1"), "<img src=x onerror=alert(1)>");
   const li = p.$("queue").children[0];
-  assert.equal(li.children.length, 3);
+  assert.equal(li.children.length, 4);
   assert.equal(p.queue()[0].n, "<img src=x onerror=alert(1)>");
   assert.equal(li.children.filter((c) => c.tagName === "IMG").length, 0);
 });
@@ -612,6 +615,7 @@ test("another action hides the question again", () => {
     (p) => p.click(p.$("p2")),
     (p) => p.queue()[0].rm.listeners.click[0](),
     (p) => p.key("Enter", { target: p.$("p2") }),
+    (p) => p.queue()[0].ed.listeners.click[0](),
   ];
   for (const [i, act] of actions.entries()) {
     const p = load();
@@ -656,6 +660,333 @@ test("Escape after Send closes at once", () => {
   p.clickButton("send");
   p.key("Escape");
   assert.equal(p.closes(), 1);
+});
+
+// ---- marker and editing of queued notes (R-14) ----
+
+const noted = (p, id) => p.$(id).classList.contains("noted");
+const edit = (p, i) => p.queue()[i].ed.listeners.click[0]();
+const remove = (p, i) => p.queue()[i].rm.listeners.click[0]();
+const FIRST = { at: "h2:A/p1", quote: "First paragraph.", note: "one" };
+const SECOND = { at: "h2:A/p2", quote: "Second paragraph.", note: "two" };
+const THIRD = { at: "h2:A/li2", quote: "Child item", note: "three" };
+
+// Three notes in the queue, the card closed.
+function three() {
+  const p = load();
+  p.add(p.$("p1"), "one");
+  p.add(p.$("p2"), "two");
+  p.add(p.$("li2"), "three");
+  return p;
+}
+
+test("the marker appears after Add and stays after the card closes", () => {
+  const p = load();
+  p.click(p.$("p1"));
+  p.type("started");
+  assert.ok(!noted(p, "p1"), "a started note alone does not set it");
+  p.clickButton("card-add");
+  assert.ok(noted(p, "p1"));
+  assert.ok(!noted(p, "p2"));
+  p.click(p.$("p2"));
+  p.key("Escape");
+  assert.ok(noted(p, "p1"), "stays while other cards open and close");
+  assert.ok(!noted(p, "p2"));
+});
+
+test("a started note that goes into the queue by opening another card sets the marker", () => {
+  const p = load();
+  p.click(p.$("tr2"));
+  p.type("row");
+  assert.ok(!noted(p, "tr2"));
+  p.click(p.$("p1"));
+  assert.ok(noted(p, "tr2"), "the table row too");
+});
+
+test("an earlier note does not set the marker", () => {
+  const p = load();
+  assert.ok(!noted(p, "earlier"));
+  assert.ok(!noted(p, "p1"));
+});
+
+test("a block with 2 notes keeps the marker until the last one is removed", () => {
+  const p = load();
+  p.add(p.$("p1"), "whole");
+  p.select("First", p.$("p1").childNodes[0]);
+  p.click(p.$("p1"));
+  p.type("part");
+  p.clickButton("card-add");
+  p.clearSelection();
+  assert.equal(p.queue().length, 2);
+  remove(p, 0);
+  assert.ok(noted(p, "p1"));
+  remove(p, 0);
+  assert.ok(!noted(p, "p1"));
+  assert.equal(p.queue().length, 0);
+});
+
+test("a removal of a note in another block keeps the marker of this one", () => {
+  const p = three();
+  remove(p, 1);
+  assert.ok(noted(p, "p1"));
+  assert.ok(!noted(p, "p2"));
+  assert.ok(noted(p, "li2"));
+});
+
+test("Edit in the queue row opens the card at the block with the old quote and text", () => {
+  const p = three();
+  edit(p, 1);
+  assert.equal(p.$("card").hidden, false);
+  assert.equal(p.$("p2").nextSibling, p.$("card"));
+  assert.equal(p.text("card-quote"), "Second paragraph.");
+  assert.equal(p.$("card-note").value, "two");
+  assert.equal(p.text("card-add"), "Save note");
+  assert.equal(p.focused(), p.$("card-note"));
+  assert.equal(JSON.stringify(p.$("card").scrolls), '[{"block":"center"}]');
+  assert.ok(p.$("p2").classList.contains("card-here"));
+  assert.ok(noted(p, "p2"), "the marker stays");
+});
+
+test("the Edit button is before the remove button, with a label that counts from 1", () => {
+  const p = three();
+  const li = p.$("queue").children[2];
+  const kinds = li.children.filter((c) => c.tagName === "BUTTON").map((c) => c.className);
+  assert.deepEqual(kinds, ["ed", "rm"]);
+  const ed = p.queue()[2].ed;
+  assert.equal(ed.getAttribute("type"), null);
+  assert.equal(ed.type, "button");
+  assert.equal(ed.textContent, "Edit");
+  assert.equal(ed.getAttribute("aria-label"), "Edit note 3");
+});
+
+test("a click, Enter and a text selection on a queued note open that note", () => {
+  const p = three();
+  p.click(p.$("p2"));
+  assert.equal(p.$("card-note").value, "two");
+  assert.equal(p.text("card-add"), "Save note");
+  assert.deepEqual(p.$("card").scrolls, [], "no scroll on a click on a block");
+  p.key("Escape");
+  p.key("Enter", { target: p.$("p1") });
+  assert.equal(p.$("card-note").value, "one");
+  assert.equal(p.text("card-add"), "Save note");
+  p.key("Escape");
+  const p2 = load();
+  p2.select("Some words", p2.$("p1").childNodes[0]);
+  p2.click(p2.$("p1"));
+  p2.type("part");
+  p2.clickButton("card-add");
+  p2.select("Some words", p2.$("p1").childNodes[0]);
+  p2.click(p2.$("p1"));
+  assert.equal(p2.text("card-quote"), "Some words");
+  assert.equal(p2.$("card-note").value, "part");
+  assert.equal(p2.text("card-add"), "Save note");
+});
+
+test("a block with only a note for a text selection opens empty for a click", () => {
+  const p = load();
+  p.select("First", p.$("p1").childNodes[0]);
+  p.click(p.$("p1"));
+  p.type("part");
+  p.clickButton("card-add");
+  p.clearSelection();
+  p.click(p.$("p1"));
+  assert.equal(p.text("card-quote"), "First paragraph.");
+  assert.equal(p.$("card-note").value, "");
+  assert.equal(p.text("card-add"), "Add note");
+  p.type("whole");
+  p.clickButton("card-add");
+  assert.deepEqual(p.queue().map((i) => [i.q, i.n]), [["First", "part"], ["First paragraph.", "whole"]]);
+});
+
+test("the label of the button is Add note again after the card edits nothing", () => {
+  const p = three();
+  assert.equal(p.text("card-add"), "Add note");
+  edit(p, 0);
+  p.key("Escape");
+  p.click(p.$("empty"));
+  assert.equal(p.text("card-add"), "Add note");
+});
+
+test("Save replaces the text in place: order, count and JSON stay right", () => {
+  const p = three();
+  edit(p, 1);
+  p.type("  changed  ");
+  assert.equal(p.text("send"), "Send 3 notes");
+  p.clickButton("card-add");
+  assert.equal(p.$("card").hidden, true);
+  assert.deepEqual(p.queue().map((i) => [i.q, i.n]), [
+    ["First paragraph.", "one"], ["Second paragraph.", "changed"], ["Child item", "three"],
+  ]);
+  assert.equal(p.text("send"), "Send 3 notes");
+  assert.ok(noted(p, "p2"));
+  p.clickButton("send");
+  const notes = p.submits()[0].notes;
+  assert.deepEqual(notes, [FIRST, { ...SECOND, note: "changed" }, THIRD]);
+  assert.deepEqual(Object.keys(notes[1]), ["at", "quote", "note"]);
+});
+
+test("a note without a quote keeps its keys after an edit", () => {
+  const p = load();
+  p.add(p.$("empty"), "what is here?");
+  edit(p, 0);
+  assert.equal(p.text("card-quote"), "");
+  p.type("changed");
+  p.clickButton("card-add");
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes, [{ at: "h2:A/code1", note: "changed" }]);
+  assert.deepEqual(Object.keys(p.submits()[0].notes[0]), ["at", "note"]);
+});
+
+test("Ctrl+Enter saves the edited note", () => {
+  const p = three();
+  edit(p, 0);
+  p.type("again");
+  p.key("Enter", { ctrlKey: true, target: p.$("card-note") });
+  assert.deepEqual(p.queue().map((i) => i.n), ["again", "two", "three"]);
+});
+
+test("Send with an open edit sends the new text once, at the old position", () => {
+  const p = three();
+  edit(p, 1);
+  p.type("changed");
+  assert.equal(p.text("send"), "Send 3 notes");
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{ done: true, notes: [FIRST, { ...SECOND, note: "changed" }, THIRD] }]);
+});
+
+test("Send with an open edit and a blank text sends the old note", () => {
+  const p = three();
+  edit(p, 1);
+  p.type("  ");
+  assert.equal(p.text("send"), "Send 3 notes");
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{ done: true, notes: [FIRST, SECOND, THIRD] }]);
+});
+
+test("the deadline with an open edit sends the new text once, a blank text the old note", () => {
+  const p = load({ timeout: 30 });
+  p.add(p.$("p1"), "one");
+  p.add(p.$("p2"), "two");
+  edit(p, 0);
+  p.type("changed");
+  p.advance(28000);
+  assert.deepEqual(p.submits(), [{ done: false, notes: [{ ...FIRST, note: "changed" }, SECOND] }]);
+  const q = load({ timeout: 30 });
+  q.add(q.$("p1"), "one");
+  edit(q, 0);
+  q.type("");
+  q.advance(28000);
+  assert.deepEqual(q.submits(), [{ done: false, notes: [FIRST] }]);
+});
+
+test("opening another block commits the edited text in place", () => {
+  const p = three();
+  edit(p, 0);
+  p.type("changed");
+  p.click(p.$("p2"));
+  assert.deepEqual(p.queue().map((i) => i.n), ["changed", "two", "three"]);
+  assert.equal(p.$("card-note").value, "two");
+  p.key("Escape");
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes, [{ ...FIRST, note: "changed" }, SECOND, THIRD]);
+});
+
+test("Edit of another row commits the edited text in place", () => {
+  const p = three();
+  edit(p, 0);
+  p.type("changed");
+  edit(p, 2);
+  assert.deepEqual(p.queue().map((i) => i.n), ["changed", "two", "three"]);
+  assert.equal(p.$("card-note").value, "three");
+  assert.equal(p.$("li2").nextSibling, null);
+  assert.equal(p.$("card").parentNode, p.$("li2"));
+});
+
+test("a second click on the same block commits and opens the same note, without a duplicate", () => {
+  const p = three();
+  p.click(p.$("p2"));
+  p.type("changed");
+  p.click(p.$("p2"));
+  assert.equal(p.queue().length, 3);
+  assert.deepEqual(p.queue().map((i) => i.n), ["one", "changed", "three"]);
+  assert.equal(p.$("card-note").value, "changed");
+  assert.equal(p.text("send"), "Send 3 notes");
+});
+
+test("a second click on the block of a new started note makes one note, then edits it", () => {
+  const p = load();
+  p.click(p.$("p1"));
+  p.type("started");
+  p.click(p.$("p1"));
+  assert.equal(p.queue().length, 1);
+  assert.equal(p.$("card-note").value, "started");
+  assert.equal(p.text("card-add"), "Save note");
+  p.type("later");
+  p.clickButton("card-add");
+  assert.deepEqual(p.queue().map((i) => i.n), ["later"]);
+});
+
+test("Cancel, Escape and a blank Save keep the old note", () => {
+  const p = three();
+  edit(p, 1);
+  p.type("dropped");
+  p.clickButton("card-cancel");
+  assert.equal(p.$("card").hidden, true);
+  assert.deepEqual(p.queue().map((i) => i.n), ["one", "two", "three"]);
+  edit(p, 1);
+  p.type("dropped");
+  const ev = p.key("Escape", { target: p.$("card-note") });
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(p.closes(), 0);
+  assert.equal(p.$("confirm").hidden, true);
+  assert.equal(p.$("card").hidden, true);
+  assert.deepEqual(p.queue().map((i) => i.n), ["one", "two", "three"]);
+  assert.equal(p.text("send"), "Send 3 notes");
+  edit(p, 1);
+  p.type("   ");
+  p.clickButton("card-add");
+  assert.equal(p.$("card").hidden, false, "the card stays open");
+  assert.equal(p.focused(), p.$("card-note"));
+  assert.deepEqual(p.queue().map((i) => i.n), ["one", "two", "three"]);
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes, [FIRST, SECOND, THIRD]);
+});
+
+test("after Cancel a click on the block opens the old note, not the dropped text", () => {
+  const p = three();
+  edit(p, 1);
+  p.type("dropped");
+  p.clickButton("card-cancel");
+  p.click(p.$("p2"));
+  assert.equal(p.$("card-note").value, "two");
+});
+
+test("removing the edited note closes its card, and Send does not contain it", () => {
+  const p = three();
+  edit(p, 1);
+  p.type("changed");
+  remove(p, 1);
+  assert.equal(p.$("card").hidden, true);
+  assert.equal(p.$("card-note").value, "");
+  assert.ok(!p.$("p2").classList.contains("card-here"));
+  assert.ok(!noted(p, "p2"));
+  assert.equal(p.text("send"), "Send 2 notes");
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes, [FIRST, THIRD]);
+});
+
+test("removing another note keeps the open card and its text, and Save changes the right note", () => {
+  const p = three();
+  edit(p, 2);
+  p.type("changed");
+  remove(p, 0);
+  assert.equal(p.$("card").hidden, false);
+  assert.equal(p.$("card-note").value, "changed");
+  assert.equal(p.text("send"), "Send 2 notes");
+  p.clickButton("card-add");
+  assert.deepEqual(p.queue().map((i) => i.n), ["two", "changed"]);
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes, [SECOND, { ...THIRD, note: "changed" }]);
 });
 
 test("the page fits the panel (watchSize runs)", () => {

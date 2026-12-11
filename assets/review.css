@@ -16,6 +16,8 @@ main#review{max-width:820px;overflow-wrap:anywhere}
 #doc a{color:var(--acc)}
 [data-at]{cursor:pointer;border-radius:4px}
 [data-at]:hover{outline:1px solid var(--line)}
+[data-at].noted{outline:2px dashed var(--acc);outline-offset:1px}
+#doc tr.noted{outline-offset:-2px}
 [data-at]:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 [data-at].card-here{outline:2px solid var(--acc);outline-offset:1px}
 .earlier,#card,#bar{user-select:none;-webkit-user-select:none}
@@ -33,13 +35,13 @@ main#review{max-width:820px;overflow-wrap:anywhere}
 #card-quote:empty{display:none}
 #card .row{display:flex;gap:8px}
 #card .row button{margin-top:8px}
-#card .row #card-cancel,#queue .rm{color:var(--fg);background:transparent;border:1px solid var(--line)}
+#card .row #card-cancel,#queue .ed,#queue .rm{color:var(--fg);background:transparent;border:1px solid var(--line)}
 #bar{position:sticky;bottom:0;margin-top:16px;padding:10px 0 4px;background:var(--bg);border-top:1px solid var(--line)}
 #queue{max-height:140px;overflow-y:auto;margin:0;padding:0;list-style:none;font-size:13px}
 #queue:empty{display:none}
 #queue li{display:flex;gap:8px;align-items:baseline;padding:3px 0}
 #queue .q{flex:0 1 35%}
 #queue .n{flex:1 1 auto}
-#queue .rm{flex:none;margin:0;padding:0 8px;font-weight:400}
+#queue .ed,#queue .rm{flex:none;margin:0;padding:0 8px;font-weight:400}
 #confirm{margin-top:8px;color:var(--con);font-weight:600}
 #bar #send{margin-top:8px}

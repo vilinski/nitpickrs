@@ -81,6 +81,8 @@ fn page_has_the_card_the_queue_and_the_send_button() {
     let bridge = html.find("const nitpick").expect("bridge");
     let review = html.find("const notes = []").expect("review script");
     assert!(bridge < review);
+    // The marker class of the script has a rule in the style.
+    assert!(html.contains("[data-at].noted{"));
 }
 
 #[test]

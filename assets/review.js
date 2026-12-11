@@ -10,10 +10,13 @@
   const confirmEl = $("confirm");
   const sendBtn = $("send");
   const err = $("err");
+  const cardAdd = $("card-add");
   const HERE = "card-here";
+  const NOTED = "noted";
 
+  // The queue: { block, note: { at, quote?, note } }. The block stays out of the sent notes.
   const notes = [];
-  // The block of the open card: { block, at, quote }, or null.
+  // The open card: { block, at, quote, entry }, or null. The entry is the queued note that it edits, or null.
   let open = null;
   let sent = false;
   let confirming = false;
@@ -29,9 +32,33 @@
     return n;
   }
 
+  // The notes to send: an edited note keeps its place, a new started note goes last.
   function all() {
     const s = started();
-    return s ? notes.concat([s]) : notes.slice();
+    const list = notes.map(function (e) { return s && open.entry === e ? s : e.note; });
+    if (s && !open.entry) { list.push(s); }
+    return list;
+  }
+
+  // A block with a note in the queue has the class "noted".
+  function mark(block) {
+    if (notes.some(function (e) { return e.block === block; })) {
+      block.classList.add(NOTED);
+    } else {
+      block.classList.remove(NOTED);
+    }
+  }
+
+  // The started text replaces the edited note, or becomes a new one. A blank text changes nothing.
+  function commit() {
+    const s = started();
+    if (!s) { return; }
+    if (open.entry) {
+      open.entry.note = s;
+    } else {
+      notes.push({ block: open.block, note: s });
+      mark(open.block);
+    }
   }
 
   function hideConfirm() {
@@ -48,7 +75,8 @@
 
   function renderQueue() {
     queueEl.textContent = "";
-    notes.forEach(function (n, i) {
+    notes.forEach(function (e, i) {
+      const n = e.note;
       const li = document.createElement("li");
       if (n.quote) {
         const q = document.createElement("span");
@@ -60,13 +88,25 @@
       t.className = "n";
       t.textContent = n.note;
       li.appendChild(t);
+      const ed = document.createElement("button");
+      ed.type = "button";
+      ed.className = "ed";
+      ed.textContent = "Edit";
+      ed.setAttribute("aria-label", "Edit note " + (i + 1));
+      ed.addEventListener("click", function () {
+        openCard(e.block, e.note.quote || "");
+        card.scrollIntoView({ block: "center" });
+      });
+      li.appendChild(ed);
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "rm";
       rm.textContent = "×";
       rm.setAttribute("aria-label", "Remove note " + (i + 1));
       rm.addEventListener("click", function () {
-        notes.splice(notes.indexOf(n), 1);
+        notes.splice(notes.indexOf(e), 1);
+        if (open && open.entry === e) { closeCard(); }
+        mark(e.block);
         hideConfirm();
         renderQueue();
       });
@@ -86,9 +126,8 @@
 
   // The started text goes into the queue, then the card closes.
   function add() {
-    const s = started();
-    if (!s) { cardNote.focus(); return; }
-    notes.push(s);
+    if (!started()) { cardNote.focus(); return; }
+    commit();
     closeCard();
     renderQueue();
   }
@@ -106,13 +145,15 @@
 
   function openCard(block, quote) {
     hideConfirm();
-    const s = started();
-    if (s) { notes.push(s); }
+    commit();
     if (open) { open.block.classList.remove(HERE); }
-    open = { block: block, at: block.getAttribute("data-at"), quote: quote };
+    // The same block and quote as a queued note: the card edits that note.
+    const entry = notes.find(function (e) { return e.block === block && (e.note.quote || "") === quote; }) || null;
+    open = { block: block, at: block.getAttribute("data-at"), quote: quote, entry: entry };
     block.classList.add(HERE);
     cardQuote.textContent = quote;
-    cardNote.value = "";
+    cardNote.value = entry ? entry.note.note : "";
+    cardAdd.textContent = entry ? "Save note" : "Add note";
     place(block);
     card.hidden = false;
     renderQueue();
@@ -154,7 +195,7 @@
     setTimeout(function () { pick(target); }, 0);
   });
 
-  $("card-add").addEventListener("click", add);
+  cardAdd.addEventListener("click", add);
   $("card-cancel").addEventListener("click", function () {
     hideConfirm();
     closeCard();
