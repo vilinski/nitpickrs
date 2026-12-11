@@ -6,9 +6,11 @@
 //! The library holds the parser for the `ask` input format (see [`question`]),
 //! the page renderer (see [`page`]), the answer mapping (see [`answer`]),
 //! the terminal presenter (see [`presenter`]) and the ask flow (see [`flow`]).
+//! The markdown renderer for the plan review gives each block an address (see [`markdown`]).
 
 pub mod answer;
 pub mod flow;
+pub mod markdown;
 pub mod page;
 pub mod presenter;
 pub mod question;
