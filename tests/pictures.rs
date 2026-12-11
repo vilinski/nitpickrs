@@ -134,6 +134,37 @@ fn note(at: &str, quote: Option<&str>, text: &str) -> Note {
     }
 }
 
+/// A small script at the end of `review-queue.html`. It uses the page as a person does, so the
+/// picture shows the line of the section, the queue with two notes, the number of notes in the
+/// top bar and an open card with a started text: a note for a block (a key), a note for a text
+/// selection (a mouse up), and a third card with text that is not added.
+const QUEUE_SCRIPT: &str = "<script>\n\
+(function () {\n\
+  var $ = function (id) { return document.getElementById(id); };\n\
+  var at = function (a) { return document.querySelector('[data-at=\"' + a + '\"]'); };\n\
+  var type = function (text) {\n\
+    $('card-note').value = text;\n\
+    $('card-note').dispatchEvent(new Event('input', { bubbles: true }));\n\
+  };\n\
+  var enter = function (el) { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); };\n\
+  var step = [\n\
+    function () { enter(at('h2:Rollout/p1')); type('Who switches the DNS, and when?'); $('card-add').click(); },\n\
+    function () {\n\
+      var p = at('h2:Rollout/p1');\n\
+      var r = document.createRange();\n\
+      r.setStart(p.firstChild, 12);\n\
+      r.setEnd(p.firstChild, 22);\n\
+      window.getSelection().removeAllRanges();\n\
+      window.getSelection().addRange(r);\n\
+      p.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));\n\
+    },\n\
+    function () { type('Use steps of 10%, 50% and 100%.'); $('card-add').click(); },\n\
+    function () { window.getSelection().removeAllRanges(); enter(at('h2:Rollout/li4')); type('Check this step before the next one starts.'); }\n\
+  ];\n\
+  step.forEach(function (fn, i) { setTimeout(fn, 50 * (i + 1)); });\n\
+})();\n\
+</script>\n";
+
 fn review_page(notes: Vec<Note>) -> String {
     let doc = markdown::render(&fixture("review.md"));
     let placed = place(&doc, notes);
@@ -181,6 +212,23 @@ fn review_page_has_the_fake_terminal() {
     assert!(!file.contains("class=\"earlier\""));
     assert!(!file.contains("text changed"));
     assert!(!file.contains("Earlier notes without a matching block"));
+}
+
+#[test]
+fn review_queue_page_has_two_notes_and_an_open_card() {
+    let html = review_page(vec![]);
+    assert_eq!(html.matches("</body>").count(), 1);
+    let html = html.replacen("</body>", &format!("{QUEUE_SCRIPT}</body>"), 1);
+    let file = write_page("review-queue.html", &html);
+    assert_fake_terminal_first("review-queue.html", &file);
+    assert!(file.contains(&format!("data-timeout=\"{TIMEOUT_SECS}\"")));
+    // The small script comes after the page script, so the page has started when it runs.
+    let page = file.find("const notes = []").expect("review script");
+    let queue = file.find("Who switches the DNS").expect("queue script");
+    assert!(page < queue);
+    assert!(file.contains("<h2 data-at=\"h2:Rollout\""));
+    assert!(file.contains("<p data-at=\"h2:Rollout/p1\""));
+    assert!(file.contains("<li data-at=\"h2:Rollout/li4\""));
 }
 
 #[test]

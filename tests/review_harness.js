@@ -45,6 +45,7 @@ class Element {
     this.classList = {
       add: (c) => this.cls.add(c),
       remove: (c) => this.cls.delete(c),
+      toggle: (c, force) => { if (force) { this.cls.add(c); } else { this.cls.delete(c); } return force; },
       contains: (c) => this.cls.has(c),
     };
   }
@@ -89,10 +90,20 @@ class Element {
     }
     return null;
   }
-  // Only the form ":scope > tag, :scope > tag" is needed: direct children.
+  // ":scope > tag, :scope > tag" finds a direct child. A plain selector finds the first
+  // descendant in document order.
   querySelector(sel) {
     const list = simples(sel).map((s) => s.replace(/^:scope\s*>\s*/, ""));
-    return this.children.find((c) => list.some((s) => matches(c, s))) || null;
+    const direct = sel.includes(":scope");
+    const find = (n) => {
+      for (const c of n.children) {
+        if (list.some((s) => matches(c, s))) { return c; }
+        const f = direct ? null : find(c);
+        if (f) { return f; }
+      }
+      return null;
+    };
+    return find(this);
   }
 }
 
@@ -125,13 +136,23 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok" } = {}) {
   const table = e("table", { id: "table" }, [e("tbody", {}, [tr1, tr2])]);
   const wrap = e("div", { class: "table-wrap", id: "wrap" }, [table]);
   const empty = e("pre", { id: "empty", "data-at": "h2:A/code1", tabindex: "0" });
-  const docEl = e("div", { id: "doc" }, [
+  // Three sections as the markdown renderer writes them: "A" with a heading, one without a name
+  // (it starts with a paragraph), and "Empty" that has a button and no block.
+  const marker = (id) => e("button", { id, class: "block-marker", type: "button" });
+  const heading = e("h2", { id: "head", "data-at": "h2:A", "data-q": "A", tabindex: "0" }, ["A"]);
+  const sec1 = e("section", { id: "sec", class: "block", "data-name": "A" }, [
+    marker("mk"), heading,
     para("p1", "h2:A/p1", "First paragraph.", ["First ", link, " paragraph."]),
     para("p2", "h2:A/p2", "Second paragraph.", ["Second paragraph."]),
     e("ul", { id: "outer" }, [li1]), wrap, empty, earlier,
   ]);
+  const sec2 = e("section", { id: "sec2", class: "block" }, [
+    marker("mk2"), para("p3", "p1", "Intro text.", ["Intro text."]),
+  ]);
+  const sec3 = e("section", { id: "sec3", class: "block", "data-name": "Empty" }, [marker("mk3")]);
+  const docEl = e("div", { id: "doc" }, [sec1, sec2, sec3]);
   const cardEl = e("div", { id: "card", hidden: true }, [
-    e("div", { id: "card-quote" }),
+    e("div", {}, [e("span", { id: "card-at" }), e("span", { id: "card-quote" })]),
     e("textarea", { id: "card-note" }),
     e("button", { id: "card-add" }), e("button", { id: "card-cancel" }),
   ]);
@@ -139,9 +160,13 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok" } = {}) {
     e("ul", { id: "queue" }), e("div", { id: "confirm", hidden: true }),
     e("button", { id: "send" }, ["Send without notes"]), e("div", { id: "err" }),
   ]);
+  const top = e("header", { class: "top-bar" }, [
+    e("span", { id: "note-count" }, ["0 notes"]),
+    e("span", { id: "countdown", hidden: true }, [e("span", { id: "countdown-text" })]),
+  ]);
   const mainAttrs = { id: "review", "data-timeout": String(timeout) };
   if (idle !== null) { mainAttrs["data-idle"] = String(idle); }
-  const main = e("main", mainAttrs, [docEl, cardEl, bar]);
+  const main = e("main", mainAttrs, [top, docEl, cardEl, bar]);
   const body = e("body", {}, [main]);
   body.getBoundingClientRect = () => ({ height: 100 });
   body.parentNode = doc;
@@ -230,12 +255,19 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok" } = {}) {
       }
     },
     queue() {
-      return byId("queue").children.map((li) => ({
-        q: (li.children.find((c) => c.classList.contains("q")) || { textContent: null }).textContent,
-        n: li.children.find((c) => c.classList.contains("n")).textContent,
-        ed: li.children.find((c) => c.classList.contains("ed")),
-        rm: li.children.find((c) => c.classList.contains("rm")),
-      }));
+      const has = (el, name) => el.children.find((c) => c.classList.contains(name));
+      return byId("queue").children.map((li) => {
+        const text = has(li, "text");
+        const label = has(li, "label");
+        return {
+          icon: li.innerHTML,
+          label: label ? label.textContent : null,
+          q: (has(text, "q") || { textContent: null }).textContent,
+          n: has(text, "n").textContent,
+          ed: has(li, "ed"),
+          rm: has(li, "rm"),
+        };
+      });
     },
     text: (id) => byId(id).textContent,
     focused: () => doc.activeElement,
@@ -328,7 +360,7 @@ test("a click on a link, in the card or in an earlier note opens nothing", () =>
   p.type("keep");
   p.click(p.$("card-note"));
   p.click(p.$("card-quote"));
-  assert.equal(p.$("card").parentNode.id, "doc");
+  assert.equal(p.$("card").parentNode.id, "sec");
   assert.equal(p.$("card-note").value, "keep");
   assert.equal(p.queue().length, 0);
 });
@@ -377,9 +409,19 @@ test("the queue text is set with textContent: markup stays text", () => {
   const p = load();
   p.add(p.$("p1"), "<img src=x onerror=alert(1)>");
   const li = p.$("queue").children[0];
-  assert.equal(li.children.length, 4);
+  // Name of the section, text (quote and note), Edit and Delete; the icon is markup of the page.
+  assert.deepEqual(li.children.map((c) => c.className), ["label", "text", "ed", "rm"]);
   assert.equal(p.queue()[0].n, "<img src=x onerror=alert(1)>");
   assert.equal(li.children.filter((c) => c.tagName === "IMG").length, 0);
+  // A quote from a text selection and a name of a section are text too.
+  p.select("<b>x</b>", p.$("p2").childNodes[0]);
+  p.click(p.$("p2"));
+  p.type("n");
+  p.clickButton("card-add");
+  assert.equal(p.queue()[1].q, "<b>x</b>");
+  p.$("queue").children.forEach((row) => {
+    assert.equal(row.children.filter((c) => c.tagName === "B").length, 0);
+  });
 });
 
 test("a block without text gives a note without a quote", () => {
@@ -884,8 +926,14 @@ test("the Edit button is before the remove button, with a label that counts from
   const ed = p.queue()[2].ed;
   assert.equal(ed.getAttribute("type"), null);
   assert.equal(ed.type, "button");
-  assert.equal(ed.textContent, "Edit");
+  assert.equal(ed.title, "Edit");
+  assert.equal(ed.textContent, "", "an icon, no text");
+  assert.match(ed.innerHTML, /#i-edit/);
   assert.equal(ed.getAttribute("aria-label"), "Edit note 3");
+  const rm = p.queue()[2].rm;
+  assert.equal(rm.title, "Delete");
+  assert.match(rm.innerHTML, /#i-remove/);
+  assert.equal(rm.getAttribute("aria-label"), "Remove note 3");
 });
 
 test("a click, Enter and a text selection on a queued note open that note", () => {
@@ -1116,6 +1164,204 @@ test("removing another note keeps the open card and its text, and Save changes t
   assert.deepEqual(p.queue().map((i) => i.n), ["two", "changed"]);
   p.clickButton("send");
   assert.deepEqual(p.submits()[0].notes, [SECOND, { ...THIRD, note: "changed" }]);
+});
+
+// ---- the top bar: number of notes, time left ----
+
+test("the number of notes counts a started note, an added note and a removal", () => {
+  const p = load();
+  assert.equal(p.text("note-count"), "0 notes");
+  p.click(p.$("p1"));
+  assert.equal(p.text("note-count"), "0 notes", "an empty card is no note");
+  p.type("one");
+  assert.equal(p.text("note-count"), "1 note", "a started note counts");
+  assert.equal(p.text("send"), "Send 1 note");
+  p.clickButton("card-add");
+  assert.equal(p.text("note-count"), "1 note");
+  p.add(p.$("p2"), "two");
+  assert.equal(p.text("note-count"), "2 notes");
+  assert.equal(p.text("send"), "Send 2 notes");
+  p.click(p.$("li2"));
+  p.type("three");
+  assert.equal(p.text("note-count"), "3 notes");
+  p.clickButton("card-cancel");
+  assert.equal(p.text("note-count"), "2 notes", "Cancel drops the started note");
+  p.queue()[0].rm.listeners.click[0]();
+  assert.equal(p.text("note-count"), "1 note");
+  p.queue()[0].rm.listeners.click[0]();
+  assert.equal(p.text("note-count"), "0 notes");
+});
+
+test("time left: 4:00 at the start with idle 240, then it counts down", () => {
+  const p = load({ timeout: 600, idle: 240 });
+  assert.equal(p.$("countdown").hidden, false);
+  assert.equal(p.text("countdown-text"), "4:00 left");
+  p.advance(500);
+  assert.equal(p.text("countdown-text"), "4:00 left", "the seconds round up");
+  p.advance(500);
+  assert.equal(p.text("countdown-text"), "3:59 left");
+  p.advance(59000);
+  assert.equal(p.text("countdown-text"), "3:00 left");
+  p.advance(1000);
+  assert.equal(p.text("countdown-text"), "2:59 left");
+});
+
+test("time left: an activity sets it back to the idle time", () => {
+  const p = load({ timeout: 600, idle: 240 });
+  p.advance(100000);
+  assert.equal(p.text("countdown-text"), "2:20 left");
+  p.key("a");
+  p.advance(500);
+  assert.equal(p.text("countdown-text"), "4:00 left");
+});
+
+test("time left: the deadline is the nearer end, 10 s before the timeout", () => {
+  const p = load({ timeout: 30, idle: 240 });
+  assert.equal(p.text("countdown-text"), "0:20 left");
+  p.advance(5000);
+  assert.equal(p.text("countdown-text"), "0:15 left");
+  p.key("a");
+  p.advance(500);
+  assert.equal(p.text("countdown-text"), "0:15 left", "an activity does not move the deadline");
+  p.advance(20000);
+  assert.equal(p.text("countdown-text"), "0:00 left");
+  p.advance(5000);
+  assert.equal(p.text("countdown-text"), "0:00 left", "never below zero");
+});
+
+test("time left: only the idle time, and only the deadline", () => {
+  const p = load({ timeout: 90, idle: null });
+  assert.equal(p.text("countdown-text"), "1:20 left");
+  const q = load({ timeout: 0, idle: 75 });
+  assert.equal(q.text("countdown-text"), "1:15 left");
+  q.advance(75000);
+  assert.equal(q.text("countdown-text"), "0:00 left");
+});
+
+test("no time without a host, and no time without a deadline or idle time", () => {
+  const p = load({ host: false });
+  assert.equal(p.$("countdown").hidden, true);
+  assert.equal(p.text("countdown-text"), "");
+  const q = load({ timeout: 0, idle: 0 });
+  assert.equal(q.$("countdown").hidden, true);
+  assert.equal(q.text("countdown-text"), "");
+});
+
+test("the time left runs in the one interval of 500 ms", () => {
+  const p = load();
+  assert.equal(p.intervals.length, 1);
+  assert.equal(p.intervals[0].ms, 500);
+});
+
+// ---- the button of a section, the name of the section, the icon ----
+
+test("the button of a section opens the card at its heading, not with an old selection", () => {
+  const p = load();
+  p.select("old selection", p.$("p1").childNodes[0]);
+  p.mouseup(p.$("mk"));
+  assert.equal(p.$("card").hidden, true, "the mouseup of the button starts nothing");
+  p.run0();
+  assert.equal(p.$("card").hidden, true);
+  const ev = p.dispatch(p.$("mk"), "click");
+  assert.equal(ev.defaultPrevented, false);
+  assert.equal(p.$("card").hidden, false);
+  assert.equal(p.$("head").nextSibling, p.$("card"));
+  assert.equal(p.text("card-quote"), "A");
+  assert.ok(p.$("head").classList.contains("card-here"));
+  assert.equal(p.focused(), p.$("card-note"));
+});
+
+test("a click on the icon of the button counts as a click on the button", () => {
+  const p = load();
+  const icon = { closest: (sel) => p.$("mk").closest(sel), tagName: "svg" };
+  p.dispatch(p.$("mk"), "click", { target: icon });
+  assert.equal(p.text("card-quote"), "A");
+});
+
+test("the button of a section without a name opens its first block", () => {
+  const p = load();
+  p.dispatch(p.$("mk2"), "click");
+  assert.equal(p.text("card-quote"), "Intro text.");
+  assert.equal(p.$("p3").nextSibling, p.$("card"));
+});
+
+test("the button of a section without a block does nothing", () => {
+  const p = load();
+  p.dispatch(p.$("mk3"), "click");
+  assert.equal(p.$("card").hidden, true);
+  p.click(p.$("p1"));
+  p.dispatch(p.$("mk3"), "click");
+  assert.equal(p.text("card-quote"), "First paragraph.", "the open card stays");
+});
+
+test("a second click on the button edits the note of the heading", () => {
+  const p = load();
+  p.dispatch(p.$("mk"), "click");
+  p.type("heading note");
+  p.clickButton("card-add");
+  p.dispatch(p.$("mk"), "click");
+  assert.equal(p.$("card-note").value, "heading note");
+  assert.equal(p.text("card-add"), "Save note");
+});
+
+test("the card shows the name of the section, and not when it equals the quote", () => {
+  const p = load();
+  p.click(p.$("p1"));
+  assert.equal(p.text("card-at"), "A");
+  assert.equal(p.text("card-quote"), "First paragraph.");
+  p.click(p.$("head"));
+  assert.equal(p.text("card-at"), "", "the heading is the section");
+  p.click(p.$("p3"));
+  assert.equal(p.text("card-at"), "", "a section without a name");
+  p.click(p.$("empty"));
+  assert.equal(p.text("card-at"), "A");
+  assert.equal(p.text("card-quote"), "");
+});
+
+test("the placeholder names the quote, or asks for a note", () => {
+  const p = load();
+  p.click(p.$("p1"));
+  assert.equal(p.$("card-note").placeholder, "Write a note on “First paragraph.”…");
+  p.click(p.$("empty"));
+  assert.equal(p.$("card-note").placeholder, "Write a note…");
+  p.select("two words", p.$("p2").childNodes[0]);
+  p.click(p.$("p2"));
+  assert.equal(p.$("card-note").placeholder, "Write a note on “two words”…");
+});
+
+test("a row has the icon, the name of the section, the quote and the note", () => {
+  const p = load();
+  p.add(p.$("p1"), "whole block");
+  p.select("switch", p.$("p2").childNodes[0]);
+  p.add(p.$("p2"), "selection");
+  p.clearSelection();
+  p.add(p.$("p3"), "no section name");
+  const rows = p.queue();
+  assert.deepEqual(rows.map((r) => r.label), ["A", "A", null]);
+  assert.deepEqual(rows.map((r) => r.q), ["First paragraph.", "switch", "Intro text."]);
+  assert.match(rows[0].icon, /#i-note/, "the quote is the text of the block");
+  assert.match(rows[1].icon, /#i-quote/, "a text selection");
+  assert.match(rows[2].icon, /#i-note/);
+  const li = p.$("queue").children[2];
+  assert.deepEqual(li.children.map((c) => c.className), ["text", "ed", "rm"]);
+});
+
+test("a row for the heading has no quote, and a block without text has none too", () => {
+  const p = load();
+  p.dispatch(p.$("mk"), "click");
+  p.type("about the heading");
+  p.clickButton("card-add");
+  p.add(p.$("empty"), "what is here?");
+  const rows = p.queue();
+  assert.deepEqual(rows.map((r) => [r.label, r.q, r.n]), [
+    ["A", null, "about the heading"],
+    ["A", null, "what is here?"],
+  ]);
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes, [
+    { at: "h2:A", quote: "A", note: "about the heading" },
+    { at: "h2:A/code1", note: "what is here?" },
+  ]);
 });
 
 test("the page fits the panel (watchSize runs)", () => {

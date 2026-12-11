@@ -1,4 +1,5 @@
-//! Renders the `review` page: the document, the notes of an earlier run, the note card and the queue.
+//! Renders the `review` page: the top bar, the document, the notes of an earlier run, the note
+//! card and the queue.
 //!
 //! The page script (`assets/review.js`) opens the card, collects the notes and sends them.
 //! This file builds the static markup. Everything that comes from the file or from the notes
@@ -11,29 +12,70 @@ use crate::earlier::Placed;
 use crate::markdown::Document;
 use crate::page::{document, escape};
 
-const PAGE_CSS: &str = include_str!("../assets/page.css");
 const CSS: &str = include_str!("../assets/review.css");
 const BRIDGE_JS: &str = include_str!("../assets/bridge.js");
 const JS: &str = include_str!("../assets/review.js");
 
+/// The icons of the page, used as `<svg><use href="#i-..."/></svg>`. The symbols carry the
+/// stroke and fill, so a use needs no attributes. The box takes no room.
+const ICONS: &str = concat!(
+    "<svg style=\"position:absolute;width:0;height:0\" aria-hidden=\"true\">",
+    "<symbol id=\"i-dots\" viewBox=\"0 0 24 24\" fill=\"currentColor\">",
+    "<circle cx=\"6\" cy=\"12\" r=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"1.8\"/>",
+    "<circle cx=\"18\" cy=\"12\" r=\"1.8\"/></symbol>",
+    "<symbol id=\"i-file\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
+    "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
+    "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z\"/>",
+    "<polyline points=\"14 2 14 8 20 8\"/><polyline points=\"9 15 11 17 15 13\"/></symbol>",
+    "<symbol id=\"i-clock\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
+    "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
+    "<circle cx=\"12\" cy=\"12\" r=\"9\"/><polyline points=\"12 7 12 12 15 14\"/></symbol>",
+    "<symbol id=\"i-quote\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
+    "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
+    "<path d=\"M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2-1 3-3 4\"/>",
+    "<path d=\"M19 11h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2-1 3-3 4\"/></symbol>",
+    "<symbol id=\"i-note\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
+    "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
+    "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"3\"/>",
+    "<line x1=\"12\" y1=\"8\" x2=\"12\" y2=\"12\"/>",
+    "<circle cx=\"12\" cy=\"16\" r=\"0.6\" fill=\"currentColor\"/></symbol>",
+    "<symbol id=\"i-edit\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
+    "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
+    "<path d=\"M12 20h9\"/><path d=\"M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z\"/></symbol>",
+    "<symbol id=\"i-remove\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
+    "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
+    "<line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"/><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"/></symbol>",
+    "</svg>\n",
+);
+
 // `write!` to a `String` cannot fail, so its result is dropped in this file.
-fn earlier_note(out: &mut String, p: &Placed) {
-    out.push_str("<aside class=\"earlier\">");
-    if p.changed {
-        out.push_str("<span class=\"badge\">text changed</span>");
+
+/// An earlier note of a block: the header of the design, then the quote and the note.
+/// `section` is the name of the section of the block, empty when it has none.
+fn earlier_note(out: &mut String, p: &Placed, section: &str) {
+    out.push_str("<aside class=\"earlier\"><div class=\"eh\">");
+    if !section.is_empty() || p.changed {
+        let _ = write!(out, "<span class=\"et\">{}", escape(section));
+        if p.changed {
+            out.push_str("<span class=\"tag\">text changed</span>");
+        }
+        out.push_str("</span>");
     }
-    write_note(out, &p.note);
+    out.push_str("<span class=\"em\">Previous run · read-only</span></div>");
+    write_note(out, &p.note, section);
     out.push_str("</aside>");
 }
 
-fn write_note(out: &mut String, n: &Note) {
-    if let Some(q) = n.quote.as_deref().filter(|q| !q.trim().is_empty()) {
+/// The quote (left out when it is blank or equals `section`) and the note.
+fn write_note(out: &mut String, n: &Note, section: &str) {
+    let quote = n.quote.as_deref().map(str::trim);
+    if let Some(q) = quote.filter(|q| !q.is_empty() && *q != section) {
         let _ = write!(out, "<span class=\"q\">{}</span>", escape(q));
     }
     let _ = write!(out, "<span class=\"n\">{}</span>", escape(&n.note));
 }
 
-/// The notes without a block, as a list at the top of the page.
+/// The notes without a block, as a read-only card at the top of the page.
 fn orphans(out: &mut String, doc: &Document, earlier: &[Placed]) {
     let lost: Vec<&Placed> = earlier
         .iter()
@@ -45,7 +87,7 @@ fn orphans(out: &mut String, doc: &Document, earlier: &[Placed]) {
     out.push_str("<section id=\"orphans\"><h2>Earlier notes without a matching block</h2><ul>\n");
     for p in lost {
         let _ = write!(out, "<li><span class=\"at\">{}</span> ", escape(&p.note.at));
-        write_note(out, &p.note);
+        write_note(out, &p.note, "");
         out.push_str("</li>\n");
     }
     out.push_str("</ul></section>\n");
@@ -54,17 +96,20 @@ fn orphans(out: &mut String, doc: &Document, earlier: &[Placed]) {
 /// The HTML of the document with the earlier notes at their blocks.
 fn body(doc: &Document, earlier: &[Placed]) -> String {
     // Stable sort: the notes at one offset keep their order.
-    let mut at: Vec<(usize, &Placed)> = earlier
+    let mut at: Vec<(usize, &Placed, &str)> = earlier
         .iter()
-        .filter_map(|p| Some((doc.blocks.get(p.block?)?.notes_at, p)))
+        .filter_map(|p| {
+            let block = doc.blocks.get(p.block?)?;
+            Some((block.notes_at, p, block.section.as_str()))
+        })
         .collect();
-    at.sort_by_key(|(offset, _)| *offset);
+    at.sort_by_key(|(offset, ..)| *offset);
     let mut out = String::with_capacity(doc.html.len());
     let mut done = 0;
-    for (offset, p) in at {
+    for (offset, p, section) in at {
         out.push_str(doc.html.get(done..offset).unwrap_or_default());
         done = offset;
-        earlier_note(&mut out, p);
+        earlier_note(&mut out, p, section);
     }
     out.push_str(doc.html.get(done..).unwrap_or_default());
     out
@@ -86,22 +131,36 @@ pub fn render(
 ) -> String {
     let mut main =
         format!("<main id=\"review\" data-timeout=\"{timeout_secs}\" data-idle=\"{idle_secs}\">\n");
+    main.push_str(ICONS);
+    let _ = writeln!(
+        main,
+        concat!(
+            "<header class=\"top-bar\"><span class=\"tl\">",
+            "<svg aria-hidden=\"true\"><use href=\"#i-file\"/></svg>",
+            "<span class=\"tt\">{}</span></span><span class=\"tr\">",
+            "<span id=\"note-count\">0 notes</span>",
+            "<span id=\"countdown\" hidden><svg aria-hidden=\"true\"><use href=\"#i-clock\"/></svg>",
+            "<span id=\"countdown-text\"></span></span></span></header>"
+        ),
+        escape(title)
+    );
     orphans(&mut main, doc, earlier);
     let _ = writeln!(main, "<div id=\"doc\">{}</div>", body(doc, earlier));
     main.push_str(concat!(
         "<div id=\"card\" hidden>",
-        "<div id=\"card-quote\"></div>",
-        "<textarea id=\"card-note\" rows=\"3\" aria-label=\"Note\"></textarea>",
-        "<div class=\"row\">",
-        "<button id=\"card-add\" type=\"button\">Add note</button>",
+        "<div class=\"ch\"><span id=\"card-at\"></span><span id=\"card-quote\"></span></div>",
+        "<textarea id=\"card-note\" aria-label=\"Note\"></textarea>",
+        "<div class=\"ca\"><span class=\"hint\">⌘↵ to add</span><span class=\"bg\">",
         "<button id=\"card-cancel\" type=\"button\">Cancel</button>",
-        "</div></div>\n",
+        "<button id=\"card-add\" type=\"button\">Add note</button>",
+        "</span></div></div>\n",
         "<div id=\"bar\">",
         "<ul id=\"queue\" aria-label=\"Queued notes\"></ul>",
+        "<div class=\"bf\"><div class=\"st\">",
         "<div id=\"confirm\" hidden></div>",
+        "<div id=\"err\" role=\"alert\"></div></div>",
         "<button id=\"send\" type=\"button\">Send without notes</button>",
-        "<div id=\"err\" role=\"alert\"></div>",
-        "</div>\n</main>\n",
+        "</div></div>\n</main>\n",
     ));
-    document(title, &[PAGE_CSS, CSS], &main, &[BRIDGE_JS, JS])
+    document(title, &[CSS], &main, &[BRIDGE_JS, JS])
 }

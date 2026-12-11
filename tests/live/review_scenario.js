@@ -8,7 +8,7 @@
 // layout of the page, but it does not prove the behaviour of a real mouse or a real keyboard.
 (function () {
   "use strict";
-  // notes, long, deadline, escape, earlier, idle, typing, blocks, edit: see MODES.
+  // notes, long, deadline, escape, earlier, idle, typing, blocks, edit, look: see MODES.
   const MODE = "__MODE__";
   const { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit } = npLive;
   const STEP_WAIT_MS = 4000;
@@ -211,6 +211,57 @@
     $("send").click();
   }
 
+  // The button of the section with this name.
+  function marker(name) {
+    const b = document.querySelector('section[data-name="' + name + '"] .block-marker');
+    if (!b) { throw new Error("no button of the section " + name); }
+    return b;
+  }
+
+  // The look of the page: the number of notes, the time left, the button of a section, the line of a
+  // section with a note, and a quote over two code lines. The report is the text of the second note.
+  async function modeLook() {
+    const rep = report(await waitForFit());
+    rep.countStart = $("note-count").textContent;
+    const clock = $("countdown");
+    rep.countdownShown = !clock.hidden && clock.getBoundingClientRect().width > 0;
+    rep.countdownText = $("countdown-text").textContent;
+    const button = marker("Rollout");
+    rep.buttonWidth = button.getBoundingClientRect().width;
+    const section = button.closest("section");
+    rep.lineBefore = getComputedStyle(section, "::before").content;
+    button.click();
+    await until("the card of the section button opens", function () { return !$("card").hidden; });
+    rep.cardQuote = $("card-quote").textContent;
+    writeNote("note for the heading");
+    $("card-add").click();
+    rep.countAfterAdd = $("note-count").textContent;
+    rep.lineAfter = getComputedStyle(section, "::before").content;
+    const row = $("queue").children[0];
+    rep.rowLabel = row.querySelector(".label").textContent;
+    rep.rowHasQuote = !!row.querySelector(".q");
+    // From the first to the second line of the code block: the numbers come from CSS.
+    const lines = block("h2:Rollout/code1").querySelectorAll(".code-line");
+    expect(lines.length === 2, "the code block has " + lines.length + " lines");
+    const range = document.createRange();
+    range.setStart(lines[0].firstChild, 0);
+    range.setEnd(lines[1].firstChild, lines[1].firstChild.data.length);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    rep.selectionText = sel.toString();
+    lines[0].dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+    await until("the card of the code lines opens", function () {
+      return !$("card").hidden && $("card-quote").textContent !== "Rollout";
+    });
+    rep.codeQuote = $("card-quote").textContent;
+    writeNote("note for the code");
+    rep.countStarted = $("note-count").textContent;
+    rep.sendLabel = $("send").textContent;
+    writeNote(JSON.stringify(rep));
+    $("send").click();
+  }
+
   // Queue one note, then do nothing: the page sends it itself after the idle time.
   // No waitForFit here: the idle time already runs.
   async function modeIdle() {
@@ -369,6 +420,7 @@
   }
 
   const MODES = {
+    look: modeLook,
     notes: modeNotes,
     long: modeLong,
     deadline: modeDeadline,

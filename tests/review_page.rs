@@ -52,9 +52,26 @@ fn page(notes: Vec<Note>) -> String {
     render("Plan", &doc, &placed, 90, 240)
 }
 
+/// The header of an earlier note: the name of the section, the tag, `Previous run · read-only`.
+fn header(name: &str, tag: &str) -> String {
+    let tag = if tag.is_empty() {
+        String::new()
+    } else {
+        format!("<span class=\"tag\">{tag}</span>")
+    };
+    let name = if name.is_empty() && tag.is_empty() {
+        String::new()
+    } else {
+        format!("<span class=\"et\">{name}{tag}</span>")
+    };
+    format!("<div class=\"eh\">{name}<span class=\"em\">Previous run · read-only</span></div>")
+}
+
+/// An earlier note in the section `A` of `SRC`, without the tag.
 fn aside(quote: &str, text: &str) -> String {
     format!(
-        "<aside class=\"earlier\"><span class=\"q\">{quote}</span><span class=\"n\">{text}</span></aside>"
+        "<aside class=\"earlier\">{}<span class=\"q\">{quote}</span><span class=\"n\">{text}</span></aside>",
+        header("A", "")
     )
 }
 
@@ -65,15 +82,21 @@ fn page_has_the_card_the_queue_and_the_send_button() {
     assert!(html.contains("<main id=\"review\" data-timeout=\"90\" data-idle=\"240\">"));
     assert!(html.contains("<div id=\"doc\">"));
     assert!(html.contains("<div id=\"card\" hidden>"));
-    assert!(html.contains("<div id=\"card-quote\"></div>"));
+    assert!(html.contains("<span id=\"card-at\"></span><span id=\"card-quote\"></span>"));
     assert!(html.contains("<textarea id=\"card-note\""));
-    assert!(html.contains("id=\"card-add\" type=\"button\">Add note</button>"));
-    assert!(html.contains("id=\"card-cancel\" type=\"button\">Cancel</button>"));
+    assert!(html.contains("<span class=\"hint\">⌘↵ to add</span>"));
+    // The order of the design: Cancel, then Add note.
+    assert!(html.contains(
+        "<button id=\"card-cancel\" type=\"button\">Cancel</button>\
+         <button id=\"card-add\" type=\"button\">Add note</button>"
+    ));
     assert!(html.contains("<div id=\"bar\">"));
     assert!(html.contains("<ul id=\"queue\""));
-    assert!(html.contains("<div id=\"confirm\" hidden></div>"));
-    assert!(html.contains("id=\"send\" type=\"button\">Send without notes</button>"));
-    assert!(html.contains("<div id=\"err\" role=\"alert\"></div>"));
+    // The footer: the status of the page on the left, Send on the right.
+    assert!(html.contains(
+        "<div class=\"st\"><div id=\"confirm\" hidden></div><div id=\"err\" role=\"alert\"></div></div>\
+         <button id=\"send\" type=\"button\">Send without notes</button>"
+    ));
     assert!(html.contains("<p data-at=\"h2:A/p1\""));
     assert!(!html.contains("class=\"earlier\""), "no earlier notes");
     assert!(!html.contains("Earlier notes without a matching block"));
@@ -81,8 +104,80 @@ fn page_has_the_card_the_queue_and_the_send_button() {
     let bridge = html.find("const nitpick").expect("bridge");
     let review = html.find("const notes = []").expect("review script");
     assert!(bridge < review);
-    // The marker class of the script has a rule in the style.
-    assert!(html.contains("[data-at].noted{"));
+    // The marker class of the script has a rule in the style: the line of the section.
+    assert!(html.contains(".block:has(.noted)::before{"));
+    assert!(html.contains(".block:has(.noted) .block-marker{"));
+    assert!(
+        !html.contains("[data-at].noted"),
+        "no outline of a block any more"
+    );
+}
+
+#[test]
+fn the_top_bar_has_the_title_the_number_of_notes_and_the_time() {
+    let doc = markdown::render(SRC);
+    let html = render("Plan <b>&\"x\"", &doc, &[], 90, 240);
+    let bar = html.find("<header class=\"top-bar\">").expect("top bar");
+    let end = html.find("</header>").expect("end of the top bar");
+    let top = &html[bar..end];
+    assert!(top.contains("<use href=\"#i-file\"/>"));
+    assert!(top.contains("<span class=\"tt\">Plan &lt;b&gt;&amp;&quot;x&quot;</span>"));
+    assert!(top.contains("<span id=\"note-count\">0 notes</span>"));
+    // The time is hidden until the script starts the clock: no terminal, no time.
+    assert!(top.contains("<span id=\"countdown\" hidden>"));
+    assert!(top.contains("<use href=\"#i-clock\"/>"));
+    assert!(top.contains("<span id=\"countdown-text\"></span>"));
+    assert!(
+        html.find("<div id=\"doc\">").expect("doc") > end,
+        "the bar comes first"
+    );
+    assert!(!html.contains("<b>&"), "the title is escaped");
+}
+
+#[test]
+fn the_icons_are_symbols_of_the_page() {
+    let html = page(vec![]);
+    for id in ["dots", "file", "clock", "quote", "note", "edit", "remove"] {
+        assert_eq!(
+            html.matches(&format!("<symbol id=\"i-{id}\" viewBox=\"0 0 24 24\""))
+                .count(),
+            1,
+            "symbol {id}"
+        );
+    }
+    // The symbols carry the stroke and the fill.
+    assert_eq!(html.matches("stroke=\"currentColor\"").count(), 6);
+    assert!(html.contains("<symbol id=\"i-dots\" viewBox=\"0 0 24 24\" fill=\"currentColor\">"));
+    // The marker button of the first section uses a symbol.
+    assert!(html.contains("<use href=\"#i-dots\"/>"));
+}
+
+#[test]
+fn the_page_has_no_style_of_the_ask_page_and_no_external_resource() {
+    let html = page(vec![note("h2:A/p1", Some("para one"), "x")]);
+    assert!(!html.contains("prefers-color-scheme"));
+    assert!(!html.contains("--card"));
+    assert!(html.contains("color-scheme:dark"));
+    assert_eq!(html.matches("<style>").count(), 1);
+    assert_eq!(
+        html.matches("<script>").count(),
+        2,
+        "the bridge and the page"
+    );
+    for needle in [
+        "http://", "https://", "src=", "url(", "@import", "<link", "<iframe",
+    ] {
+        assert!(!html.contains(needle), "{needle}");
+    }
+    // Neither of the styles of the design that the page leaves out.
+    for needle in [
+        "Queued for next agent run",
+        "agent-badge",
+        "@keyframes",
+        "transition:",
+    ] {
+        assert!(!html.contains(needle), "{needle}");
+    }
 }
 
 #[test]
@@ -134,12 +229,51 @@ fn notes_are_ordered_by_position_and_keep_their_order_at_one_place() {
 }
 
 #[test]
-fn the_badge_shows_only_for_a_changed_block() {
+fn the_tag_shows_only_for_a_changed_block() {
     let html = page(vec![note("h2:A/p1", Some("a gone phrase"), "was here")]);
-    assert!(html.contains("<aside class=\"earlier\"><span class=\"badge\">text changed</span>"));
-    assert!(html.contains("<span class=\"q\">a gone phrase</span>"));
+    let expected = format!(
+        "<aside class=\"earlier\">{}<span class=\"q\">a gone phrase</span>",
+        header("A", "text changed")
+    );
+    assert!(html.contains(&expected), "{html}");
     let html = page(vec![note("h2:A/p1", Some("para one"), "fine")]);
     assert!(!html.contains("text changed"));
+}
+
+#[test]
+fn an_earlier_note_has_the_header_of_the_design() {
+    let html = page(vec![note("h2:A/p1", Some("para one"), "why?")]);
+    let expected = "<aside class=\"earlier\"><div class=\"eh\"><span class=\"et\">A</span>\
+        <span class=\"em\">Previous run · read-only</span></div>";
+    assert!(html.contains(expected), "{html}");
+}
+
+#[test]
+fn the_quote_is_left_out_when_it_is_the_name_of_the_section() {
+    let html = page(vec![note("h2:A", Some("A"), "about the heading")]);
+    let expected = format!(
+        "<aside class=\"earlier\">{}<span class=\"n\">about the heading</span></aside>",
+        header("A", "")
+    );
+    assert!(html.contains(&expected), "{html}");
+    assert!(!html.contains("<span class=\"q\">A</span>"));
+}
+
+#[test]
+fn a_section_without_a_name_has_no_name_in_the_header() {
+    let doc = markdown::render("para one\n\n## B\n\ntext\n");
+    let placed = place(&doc, vec![note("p1", Some("para one"), "x")]);
+    let html = render("Plan", &doc, &placed, 90, 240);
+    let expected = format!(
+        "<aside class=\"earlier\">{}<span class=\"q\">para one</span>",
+        header("", "")
+    );
+    assert!(html.contains(&expected), "{html}");
+    assert!(!html.contains("class=\"et\""));
+    // A changed block without a name has the tag alone.
+    let placed = place(&doc, vec![note("p1", Some("a gone phrase"), "x")]);
+    let html = render("Plan", &doc, &placed, 90, 240);
+    assert!(html.contains(&header("", "text changed")), "{html}");
 }
 
 #[test]
@@ -170,7 +304,11 @@ fn a_note_without_a_block_goes_to_the_list_at_the_top() {
 #[test]
 fn a_note_without_a_quote_shows_only_the_note() {
     let html = page(vec![note("h2:A/p1", None, "no quote")]);
-    assert!(html.contains("<aside class=\"earlier\"><span class=\"n\">no quote</span></aside>"));
+    let expected = format!(
+        "<aside class=\"earlier\">{}<span class=\"n\">no quote</span></aside>",
+        header("A", "")
+    );
+    assert!(html.contains(&expected), "{html}");
 }
 
 #[test]
@@ -209,12 +347,13 @@ fn a_note_with_an_unknown_block_index_goes_to_the_list() {
 
 #[test]
 fn styles_and_scripts_stay_small() {
-    let size: usize = ["page.css", "review.css", "bridge.js", "review.js"]
+    // The page does not contain `page.css`, so it is not in the sum.
+    let size: usize = ["review.css", "bridge.js", "review.js"]
         .iter()
         .map(|f| std::fs::read(root().join("assets").join(f)).expect(f).len())
         .sum();
     assert!(
         size <= 20_000,
-        "page.css, review.css, bridge.js and review.js: {size} bytes"
+        "review.css, bridge.js and review.js: {size} bytes"
     );
 }
