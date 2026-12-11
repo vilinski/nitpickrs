@@ -4,6 +4,12 @@
 //! to its report. A page needs `window.agterm` to start: without it the page shows the error
 //! "No terminal host found". The fake terminal comes first in `<head>`, because
 //! `assets/bridge.js` reads `window.agterm` once at its start.
+//!
+//! `review.html` also gets a picture script directly before `</body>`. It runs after the page
+//! scripts and fills the page the way a person would: two queued notes (a paragraph and a table
+//! row), the marked blocks, and an open note card at a list item. Without it the picture shows no
+//! card, no queue and no marked block, because only the page script creates them. `ask.html` and
+//! `review-notes.html` do not get the script.
 
 use std::path::PathBuf;
 
@@ -27,6 +33,36 @@ const FAKE_TERMINAL: &str = "<script>\n\
     window.agterm = { request: (command) => Promise.resolve(command === 'tree' ? {} : { ok: true }) };\n\
     </script>\n";
 
+/// A marker that stands only in the picture script of `review.html`.
+const PICTURE_MARK: &str = "/* picture: queued notes and open card */";
+
+/// The picture script of `review.html`. It is synchronous, so the picture never shows a
+/// half-built state. The page script opens a card directly on a `keydown` with the key `Enter`
+/// (a `mouseup` opens it only after a timer). The last card stays open.
+const PICTURE_SCRIPT: &str = "<script>\n\
+    /* picture: queued notes and open card */\n\
+    (function () {\n\
+      function open(address) {\n\
+        const block = document.querySelector('[data-at=\"' + address + '\"]');\n\
+        block.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));\n\
+      }\n\
+      function write(text) {\n\
+        const field = document.getElementById('card-note');\n\
+        field.value = text;\n\
+        field.dispatchEvent(new Event('input', { bubbles: true }));\n\
+      }\n\
+      open('h1:Plan/p1');\n\
+      write('Who reads this overview?');\n\
+      document.getElementById('card-add').click();\n\
+      open('h2:Rollout/tr2');\n\
+      write('Is the count right?');\n\
+      document.getElementById('card-add').click();\n\
+      open('h2:Rollout/li1');\n\
+      write('Who prepares this?');\n\
+      window.scrollTo(0, 0);\n\
+    })();\n\
+    </script>\n";
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -40,6 +76,24 @@ fn fixture(name: &str) -> String {
 fn with_fake_terminal(html: &str) -> String {
     assert_eq!(html.matches("<head>").count(), 1, "one <head> in the page");
     html.replacen("<head>", &format!("<head>\n{FAKE_TERMINAL}"), 1)
+}
+
+/// Puts the picture script directly before `</body>`, so it runs after the page scripts.
+fn with_picture_script(html: &str) -> String {
+    assert_eq!(
+        html.matches("</body>").count(),
+        1,
+        "one </body> in the page"
+    );
+    html.replacen("</body>", &format!("{PICTURE_SCRIPT}</body>"), 1)
+}
+
+/// Checks that the page has no picture script.
+fn assert_no_picture_script(name: &str, file: &str) {
+    assert!(
+        !file.contains(PICTURE_MARK),
+        "{name}: no picture script in this page"
+    );
 }
 
 /// Writes the page to `<CARGO_MANIFEST_DIR>/target/pages/<name>` and returns what the file holds.
@@ -93,12 +147,38 @@ fn ask_page_has_the_fake_terminal() {
     assert_fake_terminal_first("ask.html", &file);
     assert!(file.contains("type=\"radio\""));
     assert!(file.contains("Recommended"));
+    assert_no_picture_script("ask.html", &file);
 }
 
 #[test]
 fn review_page_has_the_fake_terminal() {
-    let file = write_page("review.html", &review_page(vec![]));
+    let file = write_page("review.html", &with_picture_script(&review_page(vec![])));
     assert_fake_terminal_first("review.html", &file);
+    // The picture script stands once, after the page scripts and directly before `</body>`.
+    assert_eq!(file.matches(PICTURE_MARK).count(), 1, "one picture script");
+    let script = file.find(PICTURE_MARK).expect("picture script");
+    let page_end = file
+        .find("nitpick.watchSize()")
+        .expect("end of the page script");
+    assert!(
+        page_end < script,
+        "the picture script follows the page scripts"
+    );
+    assert_eq!(
+        file.rfind("<script>").expect("last script") + "<script>\n".len(),
+        script,
+        "the picture script is the last script"
+    );
+    assert!(
+        file.ends_with("</script>\n</body>\n</html>\n"),
+        "the picture script stands directly before </body>"
+    );
+    for address in ["h1:Plan/p1", "h2:Rollout/tr2", "h2:Rollout/li1"] {
+        assert!(
+            file.contains(&format!("data-at=\"{address}\"")),
+            "the page has a block at {address}"
+        );
+    }
     assert!(file.contains(&format!("data-timeout=\"{TIMEOUT_SECS}\"")));
     assert!(file.contains("<div id=\"doc\">"));
     assert!(file.contains("Overview of the plan"));
@@ -129,6 +209,7 @@ fn review_page_with_earlier_notes_has_the_fake_terminal() {
         ]),
     );
     assert_fake_terminal_first("review-notes.html", &file);
+    assert_no_picture_script("review-notes.html", &file);
     assert!(file.contains(&format!("data-timeout=\"{TIMEOUT_SECS}\"")));
     assert_eq!(
         file.matches("<aside class=\"earlier\">").count(),
