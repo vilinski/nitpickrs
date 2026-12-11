@@ -100,8 +100,10 @@ later.
   - Without a running agterm the live check fails with a clear message. It is never skipped.
     It wakes a sleeping display, because agterm starts no terminal while the display sleeps.
   - The plain `cargo test` needs no terminal.
+  - The test gives `nitpickrs` the pane id of its own session, never the one of the pane that runs the test (R-13).
+    Otherwise the status signal (R-15) could reach a pane of the owner.
 - **Pictures for the report (R-11):** `cargo test` writes the pages with a fake terminal to
-  `target/pages/`. The check role of hansolo opens them in the Chromium from the Playwright cache,
+  `target/pages/`. `review.html` opens with notes in the queue, marked blocks and an open note card (R-13). The check role of hansolo opens them in the Chromium from the Playwright cache,
   without a window, and adds pictures to the report. The owner judges only the look, from a picture.
   Chromium is not the web view of agterm, so small differences are possible.
 - **License (R-1):** `MIT OR Apache-2.0`.
@@ -276,11 +278,14 @@ plan: show notes again on matching blocks.
 - **Mermaid:** a `mermaid` block shows as a normal code block until step 5.
 - **Known limit:** the queue lives only in the page. A reload of the page, for example after a theme change
   of the terminal, loses it.
-- **Live check (R-11):** the live test covers block click, text selection, send, notes at the deadline, Escape,
-  earlier notes, panel height and the visible bottom bar in agterm.
-- **Open live check by the owner:** the end after the idle time (also when the page is hidden),
-  the status `blocked` and its reset, the marker of blocks with queued notes (also on a table row)
-  and editing a queued note in agterm. The live test does not cover them yet. The other tests run without a terminal.
+- **Live check (R-11, R-13):** the live test covers these points in agterm, and the owner checks none of them by hand:
+  - a click on a heading, a paragraph, a list item, a table row and a code block, with the note card at that block;
+  - text selection, Send, notes at the deadline, the order of Escape;
+  - removing and editing a queued note, and the marker of blocks with queued notes, also on a table row;
+  - earlier notes at their block, the badge "text changed" and the list of notes without a block;
+  - the end after the idle time, with and without notes. The test session is in the background, so its page is hidden;
+  - the status `blocked` while a page is open, and the earlier status after it;
+  - the panel height and the visible bottom bar, also in a long document.
 
 ### 5. Diagram annotation
 Render Mermaid blocks to inline SVG. Same note JS on SVG nodes and edges. Depends on step 1.
