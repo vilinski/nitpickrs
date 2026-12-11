@@ -22,7 +22,7 @@ pub(super) enum Op {
 }
 
 /// Each whitespace run is one space, and the text is trimmed.
-pub(super) fn collapse(s: &str) -> String {
+pub(crate) fn collapse(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

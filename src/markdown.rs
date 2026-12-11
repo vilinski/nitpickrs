@@ -22,7 +22,8 @@ use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEn
 use crate::page::escape;
 
 mod output;
-use output::{Op, collapse};
+use output::Op;
+pub(crate) use output::collapse;
 
 /// The number of characters of a block text that go into `data-q`.
 pub const QUOTE_CHARS: usize = 80;

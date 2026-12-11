@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::answer::Note;
-use crate::markdown::Document;
+use crate::markdown::{Document, collapse};
 
 /// The file of an earlier run cannot be used.
 #[derive(Debug, thiserror::Error)]
@@ -85,7 +85,7 @@ fn find(doc: &Document, index: &TextIndex, note: &Note) -> (Option<usize>, bool)
     let Some(quote) = note
         .quote
         .as_deref()
-        .map(normalize)
+        .map(collapse)
         .filter(|q| !q.is_empty())
     else {
         return (same_at, false);
@@ -98,11 +98,6 @@ fn find(doc: &Document, index: &TextIndex, note: &Note) -> (Option<usize>, bool)
         return (Some(only), false);
     }
     (same_at, same_at.is_some())
-}
-
-/// Each whitespace run is one space, and the text is trimmed.
-fn normalize(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The texts of all blocks joined with one space, and the byte range of each block in it.
