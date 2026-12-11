@@ -8,7 +8,7 @@
 // layout of the page, but it does not prove the behaviour of a real mouse or a real keyboard.
 (function () {
   "use strict";
-  // notes, long, deadline, escape, earlier, idle, blocks, edit: see MODES.
+  // notes, long, deadline, escape, earlier, idle, typing, blocks, edit: see MODES.
   const MODE = "__MODE__";
   const { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit } = npLive;
   const STEP_WAIT_MS = 4000;
@@ -220,6 +220,29 @@
     expect($("card").hidden && $("queue").children.length === 1, "Add note did not queue the note");
   }
 
+  // The number of writes of the mode "typing" and the pause between them. 8 writes with 1 s
+  // between them last 7 s, longer than the `--idle` 4 of the test.
+  const TYPING_WRITES = 8;
+  const TYPING_PAUSE_MS = 1000;
+
+  // Type into the card at a steady pace and stop. Every write is activity, so the page must stay
+  // open for longer than the idle time, then send the started note after the last write.
+  // No waitForFit here: the idle time already runs.
+  async function modeTyping() {
+    await clickBlock("h2:Rollout/li1");
+    let firstMs = 0;
+    let prevMs = 0;
+    let maxGapMs = 0;
+    for (let writes = 1; writes <= TYPING_WRITES; writes += 1) {
+      if (writes > 1) { await sleep(TYPING_PAUSE_MS); }
+      const lastMs = Date.now();
+      if (writes === 1) { firstMs = lastMs; } else { maxGapMs = Math.max(maxGapMs, lastMs - prevMs); }
+      prevMs = lastMs;
+      writeNote(JSON.stringify({ writes: writes, firstMs: firstMs, lastMs: lastMs, maxGapMs: maxGapMs }));
+    }
+    // Nothing more: the card stays open and the page sends the started note itself.
+  }
+
   function outline(b) { return getComputedStyle(b).outlineStyle; }
 
   // The most that the card may be below its anchor, in CSS px. Measured in the real panel: the gap
@@ -352,6 +375,7 @@
     escape: modeEscape,
     earlier: modeEarlier,
     idle: modeIdle,
+    typing: modeTyping,
     blocks: modeBlocks,
     edit: modeEdit,
   };

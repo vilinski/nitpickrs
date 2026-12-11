@@ -1,13 +1,14 @@
 //! Live tests of the `review` page. The scenario script `review_scenario.js` clicks blocks,
 //! selects text, writes notes and presses buttons inside the page. It reports its measures as
 //! the text of a note. A step that goes wrong becomes a note `scenario error: ...`.
-//! The tests cover: click and selection, a long document, the deadline, Escape, earlier notes
-//! and the end after the idle time (with a queued note and without notes). The earlier notes
-//! include a changed text (badge) and a lost note (list `#orphans`). `review_notes.rs` has the
-//! tests of the block kinds, the marker, removing and editing notes.
+//! The tests cover: click and selection, a long document, the deadline, Escape, earlier notes,
+//! the end after the idle time (with a queued note and without notes) and typing that keeps
+//! the page open past the idle time. The earlier notes include a changed text (badge) and a
+//! lost note (list `#orphans`). `review_notes.rs` has the tests of the block kinds, the marker,
+//! removing and editing notes.
 
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -230,6 +231,60 @@ fn review_ends_after_the_idle_time_with_and_without_notes() {
     assert!(
         took >= Duration::from_secs(2),
         "the page ended after {took:?}, before the idle time"
+    );
+    assert_closed(&live, &session);
+    assert_no_session_left(&mut live);
+}
+
+/// Typing keeps the page open past the idle time, and the idle time starts again at the last
+/// typing. The scenario writes 8 times with 1 s between the writes, longer than `--idle` 4 in
+/// all, and then stops with an open card. The deadline rule would send only after 50 s and the
+/// run limit is 40 s, so an end in time proves the idle rule. The test session is in the
+/// background, so this also covers the hidden page.
+#[test]
+#[ignore = "needs a running agterm"]
+fn review_stays_open_while_typing_and_ends_after_the_idle_time() {
+    let mut live = Live::new();
+    let session = live.new_session();
+    let a = live.run(
+        "review",
+        &session,
+        SHORT,
+        Some("typing"),
+        &["--idle", "4", "--timeout", "60"],
+    );
+    // The wall clock, to compare with the `Date.now()` of the last write in the page.
+    let end_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("the clock is before 1970")
+        .as_secs_f64()
+        * 1000.0;
+    let out = output(&a, 4, "timeout");
+    let n = notes(&out);
+    assert_eq!(n.len(), 1, "wrong notes: {}", a.stdout);
+    assert_note(&n[0], "h2:Rollout/li1", "Prepare");
+    let r = report(&n[0]);
+    eprintln!("live: {r}");
+    let max_gap = number(&r, "maxGapMs");
+    assert!(
+        max_gap < 4000.0,
+        "the scenario paused {max_gap} ms between two writes, as long as the idle time: the web \
+         view slowed the timers of the hidden page, so the test proves nothing: {r}"
+    );
+    assert_eq!(
+        number(&r, "writes"),
+        8.0,
+        "the page closed while the scenario typed: {r}"
+    );
+    let typed = number(&r, "lastMs") - number(&r, "firstMs");
+    assert!(
+        typed > 4000.0,
+        "the typing lasted only {typed} ms, not longer than the idle time: {r}"
+    );
+    let after = end_ms - number(&r, "lastMs");
+    assert!(
+        (4000.0..=12000.0).contains(&after),
+        "the page ended {after} ms after the last write, not 4-12 s: {r}"
     );
     assert_closed(&live, &session);
     assert_no_session_left(&mut live);
