@@ -38,7 +38,7 @@ later.
   | | agterm | ngterm |
   |---|---|---|
   | command | `agtermctl` | `ngtermctl` |
-  | environment | `AGTERM_ENABLED`, `AGTERM_SESSION_ID` | `NGTERM_ENABLED`, `NGTERM_SESSION_ID` |
+  | environment | `AGTERM_ENABLED`, `AGTERM_SESSION_ID`, `AGTERM_PANE_ID` (R-15) | `NGTERM_ENABLED`, `NGTERM_SESSION_ID`, `NGTERM_PANE_ID` (R-15, not checked) |
   | page object | `window.agterm` | `window.ngterm` |
   | HTML attribute | `data-agterm` | `data-ngterm` |
 
@@ -50,6 +50,20 @@ later.
   the agent asks again. There is no `wait` command (decision of the owner in R-8).
   The agent must keep `--timeout` below the limit of its own shell call. If that call is stopped
   first, the overlay stays open and nobody can fetch its answer.
+  `review` ends shortly before its `--timeout` (R-15, see step 4), so there the limit may be equal to `--timeout`.
+- **Signal "the agent waits for you" (R-15):** while a page of `ask` or `review` is open, the session has the
+  status `blocked`, so the sidebar of the terminal shows that the agent waits for the human.
+  - After the overlay opened, nitpickrs reads the current status from `tree --json` and runs
+    `session status blocked`. When the page is done, it sets the earlier status again, also after an error.
+    When the overlay does not open, the status stays as it is.
+  - A session in the tree without a `status` field was `idle`. When the session is not in the tree,
+    or the tree cannot be read, the status after the page is `active`.
+  - Only the state comes back, not the blink, color or shape of the earlier status.
+  - Both calls pass `--pane-id` with the value of `AGTERM_PANE_ID` when it is set, so the signal belongs to the right pane.
+  - A failed status command changes neither the result nor the exit code.
+  - nitpickrs sends no macOS notification and asks for no sound. A sound that the human set for `blocked` in the terminal still plays.
+  - When the shell of the agent stops nitpickrs, the status stays `blocked` until the agent or the human changes it.
+  - ngterm gets the same commands through the name table. `NGTERM_PANE_ID` and the status command of ngterm are not checked.
 - **Closing (R-6, R-8):** the overlay must not stay open after `ask` ends, because it blocks the
   overlay slot of the session for the next `ask`.
   - Send: `ask` reads the submitted value first and then closes the overlay with
@@ -162,7 +176,8 @@ Review output (R-10):
 {"status":"dismissed"}
 ```
 - `reviewed` means that the human pressed Send. An empty `notes` list means "no remarks".
-- `timeout` has `notes` only when the human had notes at the deadline. The review is then not finished.
+- `timeout` has `notes` only when the human had notes at the deadline or at the end of the idle time (R-15).
+  The review is then not finished.
 - `quote` is the selected text. Without a selection it is the first 80 characters of the block.
   Whitespace runs in a quote are one space. A block without text gives no `quote`.
 - The output holds only the notes of this run, never the notes that came in through `--notes`.
@@ -215,12 +230,20 @@ Render markdown with `pulldown-cmark`. Give every block a stable id. JS: click a
 text, open a note card, queue notes, send. Output as above. Re-run after the agent edits the
 plan: show notes again on matching blocks.
 
-`nitpickrs review FILE.md [--timeout SECS] [--notes FILE]` (R-10):
-- **Waiting:** 90 seconds by default, as `ask`. For a long plan the agent passes a larger `--timeout`
-  and raises the limit of its own shell call above it.
-- **Deadline:** a closed page cannot send anything, so the page sends its notes itself 2 seconds before
-  the timeout (at half of the time when the timeout is shorter than 4 seconds).
-  A started note with text goes with them. Without any note the page sends nothing.
+`nitpickrs review FILE.md [--timeout SECS] [--idle SECS] [--notes FILE]` (R-10, R-15):
+- **Waiting (R-15):** `--timeout` is the time for the whole command, 600 seconds by default (`ask` keeps 90).
+  The agent must set the limit of its own shell call to at least `--timeout`.
+  In Claude Code this is the maximum of 10 minutes, because its default is 2 minutes.
+- **Deadline (R-15):** a closed page cannot send anything, so the page sends its notes itself 10 seconds before
+  the timeout, and nitpickrs closes the page 5 seconds before the timeout.
+  With a timeout below 20 seconds the two points are at half and at three quarters of the time.
+  A started note with text goes with the notes. Without any note the page sends nothing at the deadline.
+  The deadline also counts while the human is active: if the shell of the agent stopped the command, all notes would be lost.
+- **Idle (R-15):** after `--idle` seconds without activity, 240 by default, the page sends its notes, also an empty list.
+  The result is `timeout` (exit 4), with the notes if there are any.
+  Activity is typing, a click, a selection or scrolling, and it starts the idle time again. A mouse move alone does not count.
+  When the deadline comes first, only the deadline counts. `--idle 0` is a usage error.
+  `ask` has no idle detection (decision of the owner; it may follow after more experience).
 - **Notes:** a click on a block or a text selection opens a note card at the block.
   Notes collect in a queue. The queue and Send are always visible at the bottom, and a queued note can be removed.
   A started note with text also goes with Send, and it goes into the queue when another block is opened.
@@ -251,8 +274,9 @@ plan: show notes again on matching blocks.
   of the terminal, loses it.
 - **Live check (R-11):** the live test covers block click, text selection, send, notes at the deadline, Escape,
   earlier notes, panel height and the visible bottom bar in agterm.
-- **Open live check by the owner:** the marker of blocks with queued notes (also on a table row) and editing
-  a queued note in agterm. The live test does not cover them yet. The other tests run without a terminal.
+- **Open live check by the owner:** the end after the idle time (also when the page is hidden),
+  the status `blocked` and its reset, the marker of blocks with queued notes (also on a table row)
+  and editing a queued note in agterm. The live test does not cover them yet. The other tests run without a terminal.
 
 ### 5. Diagram annotation
 Render Mermaid blocks to inline SVG. Same note JS on SVG nodes and edges. Depends on step 1.
