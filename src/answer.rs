@@ -1,4 +1,4 @@
-//! The answer of the human and its mapping to the output JSON of `ask`.
+//! The answer of the human and its mapping to the output JSON of `ask` and `review`.
 
 use serde::{Deserialize, Serialize};
 
@@ -34,7 +34,58 @@ pub fn parse_submitted(value: &str) -> Result<Answer, AnswerError> {
     Ok(a)
 }
 
-/// The result of `ask`.
+/// One remark of the human about a place in the reviewed file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    /// The address of the place: a line range or a block of the file.
+    pub at: String,
+    /// The selected text, when the human selected text and did not pick a whole block.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub quote: Option<String>,
+    /// The remark of the human.
+    pub note: String,
+}
+
+/// The value that the review page submits.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Review {
+    /// True when the human pressed Send, false when the page sent its notes before the deadline.
+    done: bool,
+    notes: Vec<Note>,
+}
+
+/// Parses the value string that the review page submits.
+///
+/// A note whose text is empty or only whitespace is dropped.
+/// A quote that is blank becomes `None`. The addresses are not checked.
+/// `done: true` gives [`Outcome::Reviewed`], `done: false` gives [`Outcome::Timeout`] with the notes.
+///
+/// # Errors
+///
+/// Returns [`AnswerError`] when the value is not JSON of the shape `{"done":true,"notes":[...]}`.
+pub fn parse_review(value: &str) -> Result<Outcome, AnswerError> {
+    let r: Review = serde_json::from_str(value)?;
+    let notes = r
+        .notes
+        .into_iter()
+        .filter(|n| !n.note.trim().is_empty())
+        .map(|mut n| {
+            if n.quote.as_deref().is_some_and(|q| q.trim().is_empty()) {
+                n.quote = None;
+            }
+            n
+        })
+        .collect();
+    Ok(if r.done {
+        Outcome::Reviewed { notes }
+    } else {
+        Outcome::Timeout { notes }
+    })
+}
+
+/// The result of `ask` or `review`.
 ///
 /// It serializes to the output JSON: the variant name is the `status` field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -47,8 +98,19 @@ pub enum Outcome {
     },
     /// The human closed the page without an answer.
     Dismissed,
-    /// The time was up. `ask` closed the page.
-    Timeout,
+    /// The human sent the review. An empty list means no remarks.
+    Reviewed {
+        /// The notes, in the order of the page.
+        notes: Vec<Note>,
+    },
+    /// The time was up. The command closed the page.
+    ///
+    /// For `ask` the list is always empty and is left out of the JSON.
+    Timeout {
+        /// The notes that the review page sent before the deadline.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<Note>,
+    },
 }
 
 impl Outcome {
@@ -61,13 +123,13 @@ impl Outcome {
         serde_json::to_string(self)
     }
 
-    /// Process exit code: 0 answered, 2 dismissed, 4 timeout.
+    /// Process exit code: 0 answered or reviewed, 2 dismissed, 4 timeout.
     #[must_use]
     pub const fn exit_code(&self) -> u8 {
         match self {
-            Self::Answered { .. } => 0,
+            Self::Answered { .. } | Self::Reviewed { .. } => 0,
             Self::Dismissed => 2,
-            Self::Timeout => 4,
+            Self::Timeout { .. } => 4,
         }
     }
 }
@@ -80,6 +142,14 @@ mod tests {
         Answer {
             q1: vec!["redis".into()],
             note: note.map(String::from),
+        }
+    }
+
+    fn note(at: &str, quote: Option<&str>, text: &str) -> Note {
+        Note {
+            at: at.into(),
+            quote: quote.map(String::from),
+            note: text.into(),
         }
     }
 
@@ -114,8 +184,49 @@ mod tests {
     #[test]
     fn timeout_json() {
         assert_eq!(
-            Outcome::Timeout.to_json().unwrap(),
+            Outcome::Timeout { notes: vec![] }.to_json().unwrap(),
             r#"{"status":"timeout"}"#
+        );
+    }
+
+    #[test]
+    fn reviewed_json_with_and_without_quote() {
+        let o = Outcome::Reviewed {
+            notes: vec![
+                note("L3-L5", Some("the text"), "why?"),
+                note("L9", None, "ok?"),
+            ],
+        };
+        assert_eq!(
+            o.to_json().unwrap(),
+            concat!(
+                r#"{"status":"reviewed","notes":["#,
+                r#"{"at":"L3-L5","quote":"the text","note":"why?"},"#,
+                r#"{"at":"L9","note":"ok?"}]}"#
+            )
+        );
+    }
+
+    #[test]
+    fn empty_review_writes_empty_notes() {
+        assert_eq!(
+            Outcome::Reviewed { notes: vec![] }.to_json().unwrap(),
+            r#"{"status":"reviewed","notes":[]}"#
+        );
+    }
+
+    #[test]
+    fn timeout_json_with_notes() {
+        let o = Outcome::Timeout {
+            notes: vec![note("L1", Some("q"), "n"), note("L2", None, "m")],
+        };
+        assert_eq!(
+            o.to_json().unwrap(),
+            concat!(
+                r#"{"status":"timeout","notes":["#,
+                r#"{"at":"L1","quote":"q","note":"n"},"#,
+                r#"{"at":"L2","note":"m"}]}"#
+            )
         );
     }
 
@@ -160,9 +271,90 @@ mod tests {
     }
 
     #[test]
+    fn parses_done_review() {
+        let o = parse_review(
+            r#"{"done":true,"notes":[{"at":"L1","quote":"q","note":"n"},{"at":"b2","note":"m"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            o,
+            Outcome::Reviewed {
+                notes: vec![note("L1", Some("q"), "n"), note("b2", None, "m")]
+            }
+        );
+    }
+
+    #[test]
+    fn parses_review_at_the_deadline() {
+        let o = parse_review(r#"{"done":false,"notes":[{"at":"L1","note":"n"}]}"#).unwrap();
+        assert_eq!(
+            o,
+            Outcome::Timeout {
+                notes: vec![note("L1", None, "n")]
+            }
+        );
+    }
+
+    #[test]
+    fn parses_empty_review() {
+        assert_eq!(
+            parse_review(r#"{"done":true,"notes":[]}"#).unwrap(),
+            Outcome::Reviewed { notes: vec![] }
+        );
+        assert_eq!(
+            parse_review(r#"{"done":false,"notes":[]}"#).unwrap(),
+            Outcome::Timeout { notes: vec![] }
+        );
+    }
+
+    #[test]
+    fn blank_note_dropped_and_blank_quote_removed() {
+        let o = parse_review(
+            r#"{"done":true,"notes":[
+                {"at":"L1","note":""},
+                {"at":"L2","note":" \n\t "},
+                {"at":"L3","quote":"  ","note":"keep"},
+                {"at":"L4","quote":"","note":"keep too"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            o,
+            Outcome::Reviewed {
+                notes: vec![note("L3", None, "keep"), note("L4", None, "keep too")]
+            }
+        );
+    }
+
+    #[test]
+    fn review_missing_or_unknown_field_rejected() {
+        for v in [
+            r#"{"notes":[]}"#,
+            r#"{"done":true}"#,
+            r#"{"done":true,"notes":[],"extra":1}"#,
+            r#"{"done":true,"notes":[{"at":"L1"}]}"#,
+            r#"{"done":true,"notes":[{"note":"n"}]}"#,
+            r#"{"done":true,"notes":[{"at":"L1","note":"n","x":1}]}"#,
+            r#"{"done":"yes","notes":[]}"#,
+            "not json",
+        ] {
+            assert!(parse_review(v).is_err(), "{v}");
+        }
+    }
+
+    #[test]
     fn exit_codes() {
         assert_eq!(Outcome::Answered { a: answer(None) }.exit_code(), 0);
         assert_eq!(Outcome::Dismissed.exit_code(), 2);
-        assert_eq!(Outcome::Timeout.exit_code(), 4);
+        assert_eq!(Outcome::Timeout { notes: vec![] }.exit_code(), 4);
+        assert_eq!(Outcome::Reviewed { notes: vec![] }.exit_code(), 0);
+        let notes = vec![note("L1", None, "x")];
+        assert_eq!(
+            Outcome::Reviewed {
+                notes: notes.clone()
+            }
+            .exit_code(),
+            0
+        );
+        assert_eq!(Outcome::Timeout { notes }.exit_code(), 4);
     }
 }

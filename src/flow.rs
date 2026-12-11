@@ -1,14 +1,17 @@
-//! The ask flow: open a page, poll until the human answers or the time is up.
+//! The ask and review flow: open a page, poll until the human answers or the time is up.
 //!
 //! At the timeout the flow closes the overlay, so a forgotten page never blocks the overlay slot.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use crate::answer::{AnswerError, Outcome, parse_submitted};
+use crate::answer::{AnswerError, Outcome, parse_review, parse_submitted};
 use crate::presenter::{PageState, PresentError, Presenter};
 
-/// Why `ask` ended without an outcome.
+/// Parses the value that a page submits into an outcome.
+type Parse = fn(&str) -> Result<Outcome, AnswerError>;
+
+/// Why `ask` or `review` ended without an outcome.
 #[derive(Debug, thiserror::Error)]
 pub enum FlowError {
     /// The page could not be shown or read.
@@ -41,18 +44,49 @@ pub fn ask(
     timeout: Duration,
     interval: Duration,
 ) -> Result<Outcome, FlowError> {
+    open_and_wait(p, html, timeout, interval, parse_answered)
+}
+
+/// Opens the review page and waits for the notes of the human.
+///
+/// # Errors
+///
+/// Returns [`FlowError`] when the page cannot be opened or read, or when its value is invalid.
+pub fn review(
+    p: &mut impl Presenter,
+    html: &str,
+    timeout: Duration,
+    interval: Duration,
+) -> Result<Outcome, FlowError> {
+    open_and_wait(p, html, timeout, interval, parse_review)
+}
+
+/// Parses the value of an `ask` page.
+fn parse_answered(value: &str) -> Result<Outcome, AnswerError> {
+    parse_submitted(value).map(|a| Outcome::Answered { a })
+}
+
+/// Opens the page and waits for its submitted value, which `parse` turns into an outcome.
+fn open_and_wait(
+    p: &mut impl Presenter,
+    html: &str,
+    timeout: Duration,
+    interval: Duration,
+    parse: Parse,
+) -> Result<Outcome, FlowError> {
     let page = p.open(html)?;
-    wait_page(p, &page, timeout, interval)
+    wait_page(p, &page, timeout, interval, parse)
 }
 
 /// Polls a page at least once, then until `timeout` has passed.
 ///
+/// `parse` turns the submitted value into an outcome.
 /// A submitted page is parsed first, then its overlay is closed, then its temp files are removed.
 /// This also happens when the submitted value is invalid, because the human is done.
 /// A dismissed page is already closed, so only its temp files are removed.
 /// When the time is up, the overlay is closed, the page is polled one last time
-/// and the temp files are removed. The result is [`Outcome::Timeout`],
-/// or [`Outcome::Answered`] when that last poll shows a valid answer.
+/// and the temp files are removed. The result is [`Outcome::Timeout`] without notes,
+/// or the parsed outcome when that last poll shows a valid submitted value.
 ///
 /// # Errors
 ///
@@ -62,15 +96,16 @@ fn wait_page(
     page: &str,
     timeout: Duration,
     interval: Duration,
+    parse: Parse,
 ) -> Result<Outcome, FlowError> {
     let start = Instant::now();
     loop {
         match p.poll(page)? {
             PageState::Submitted(value) => {
-                let answer = parse_submitted(&value);
+                let outcome = parse(&value);
                 p.close_overlay(page);
                 p.close(page);
-                return Ok(Outcome::Answered { a: answer? });
+                return Ok(outcome?);
             }
             PageState::Dismissed => {
                 p.close(page);
@@ -79,7 +114,7 @@ fn wait_page(
             PageState::Open => {}
         }
         if start.elapsed() >= timeout {
-            return Ok(time_up(p, page));
+            return Ok(time_up(p, page, parse));
         }
         sleep(interval);
     }
@@ -87,24 +122,24 @@ fn wait_page(
 
 /// Closes the page at the timeout and reads it one last time.
 ///
-/// The human may have sent an answer just before the close, so a valid answer still counts.
-/// Every other result is `Timeout`. This includes `Dismissed`: the terminal reports a page
-/// that we closed ourselves as dismissed, and that is not a decision of the human.
-fn time_up(p: &mut impl Presenter, page: &str) -> Outcome {
+/// The human may have sent a value just before the close, so a valid value still counts.
+/// Every other result is `Timeout` without notes. This includes `Dismissed`: the terminal
+/// reports a page that we closed ourselves as dismissed, and that is not a decision of the human.
+fn time_up(p: &mut impl Presenter, page: &str, parse: Parse) -> Outcome {
     p.close_overlay(page);
     let last = p.poll(page);
     p.close(page);
+    let empty = || Outcome::Timeout { notes: Vec::new() };
     match last {
-        Ok(PageState::Submitted(value)) => {
-            parse_submitted(&value).map_or(Outcome::Timeout, |a| Outcome::Answered { a })
-        }
-        _ => Outcome::Timeout,
+        Ok(PageState::Submitted(value)) => parse(&value).unwrap_or_else(|_| empty()),
+        _ => empty(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::answer::Note;
     use std::collections::VecDeque;
 
     struct Fake {
@@ -190,7 +225,7 @@ mod tests {
     fn dismissed_removes_files_but_sends_no_overlay_close() {
         let mut f = Fake::new(vec![PageState::Dismissed]);
         assert_eq!(
-            wait_page(&mut f, "p1", LONG, NONE).unwrap(),
+            wait_page(&mut f, "p1", LONG, NONE, parse_answered).unwrap(),
             Outcome::Dismissed
         );
         assert_eq!(closes(&f), 1);
@@ -201,8 +236,8 @@ mod tests {
     fn timeout_polls_once_closes_overlay_polls_again_and_removes_files() {
         let mut f = Fake::new(vec![]);
         assert_eq!(
-            wait_page(&mut f, "p1", NONE, NONE).unwrap(),
-            Outcome::Timeout
+            wait_page(&mut f, "p1", NONE, NONE, parse_answered).unwrap(),
+            Outcome::Timeout { notes: vec![] }
         );
         assert_eq!(f.calls, TIMEOUT_CALLS);
     }
@@ -213,7 +248,7 @@ mod tests {
             PageState::Open,
             PageState::Submitted(r#"{"q1":["pg"]}"#.into()),
         ]);
-        let o = wait_page(&mut f, "p1", NONE, NONE).unwrap();
+        let o = wait_page(&mut f, "p1", NONE, NONE, parse_answered).unwrap();
         let Outcome::Answered { a } = o else {
             panic!("{o:?}")
         };
@@ -226,8 +261,8 @@ mod tests {
         // The terminal reports the page that we closed as dismissed.
         let mut f = Fake::new(vec![PageState::Open, PageState::Dismissed]);
         assert_eq!(
-            wait_page(&mut f, "p1", NONE, NONE).unwrap(),
-            Outcome::Timeout
+            wait_page(&mut f, "p1", NONE, NONE, parse_answered).unwrap(),
+            Outcome::Timeout { notes: vec![] }
         );
         assert_eq!(f.calls, TIMEOUT_CALLS);
     }
@@ -239,8 +274,8 @@ mod tests {
             Err(PresentError::Failed("gone".into())),
         ]);
         assert_eq!(
-            wait_page(&mut f, "p1", NONE, NONE).unwrap(),
-            Outcome::Timeout
+            wait_page(&mut f, "p1", NONE, NONE, parse_answered).unwrap(),
+            Outcome::Timeout { notes: vec![] }
         );
         assert_eq!(f.calls, TIMEOUT_CALLS);
     }
@@ -252,8 +287,8 @@ mod tests {
             PageState::Submitted("not json".into()),
         ]);
         assert_eq!(
-            wait_page(&mut f, "p1", NONE, NONE).unwrap(),
-            Outcome::Timeout
+            wait_page(&mut f, "p1", NONE, NONE, parse_answered).unwrap(),
+            Outcome::Timeout { notes: vec![] }
         );
         assert_eq!(f.calls, TIMEOUT_CALLS);
     }
@@ -261,7 +296,7 @@ mod tests {
     #[test]
     fn answer_at_timeout_zero_is_still_seen() {
         let mut f = Fake::new(vec![PageState::Submitted(r#"{"q1":[]}"#.into())]);
-        let o = wait_page(&mut f, "p1", NONE, NONE).unwrap();
+        let o = wait_page(&mut f, "p1", NONE, NONE, parse_answered).unwrap();
         assert!(matches!(o, Outcome::Answered { .. }));
         assert_eq!(closes(&f), 1);
     }
@@ -269,9 +304,82 @@ mod tests {
     #[test]
     fn invalid_submitted_value_is_failed_and_closes() {
         let mut f = Fake::new(vec![PageState::Submitted("not json".into())]);
-        let e = wait_page(&mut f, "p1", LONG, NONE).unwrap_err();
+        let e = wait_page(&mut f, "p1", LONG, NONE, parse_answered).unwrap_err();
         assert!(matches!(e, FlowError::Answer(_)));
         assert_eq!(e.exit_code(), 1);
+        assert_eq!(overlay_closes(&f), 1);
+        assert_eq!(closes(&f), 1);
+    }
+
+    fn note(at: &str, text: &str) -> Note {
+        Note {
+            at: at.into(),
+            quote: None,
+            note: text.into(),
+        }
+    }
+
+    #[test]
+    fn review_done_true_is_reviewed() {
+        let mut f = Fake::new(vec![
+            PageState::Open,
+            PageState::Submitted(r#"{"done":true,"notes":[{"at":"L1","note":"n"}]}"#.into()),
+        ]);
+        let o = review(&mut f, "<html>", LONG, NONE).unwrap();
+        assert_eq!(
+            o,
+            Outcome::Reviewed {
+                notes: vec![note("L1", "n")]
+            }
+        );
+        assert_eq!(o.exit_code(), 0);
+        assert_eq!(
+            f.calls,
+            ["open", "poll p1", "poll p1", "close_overlay p1", "close p1"]
+        );
+    }
+
+    #[test]
+    fn review_done_false_before_the_deadline_is_timeout_with_notes() {
+        let mut f = Fake::new(vec![PageState::Submitted(
+            r#"{"done":false,"notes":[{"at":"L2","note":"m"}]}"#.into(),
+        )]);
+        let o = review(&mut f, "<html>", LONG, NONE).unwrap();
+        assert_eq!(
+            o,
+            Outcome::Timeout {
+                notes: vec![note("L2", "m")]
+            }
+        );
+        assert_eq!(o.exit_code(), 4);
+        assert_eq!(f.calls, ["open", "poll p1", "close_overlay p1", "close p1"]);
+    }
+
+    #[test]
+    fn review_done_true_at_the_last_poll_is_reviewed() {
+        let mut f = Fake::new(vec![
+            PageState::Open,
+            PageState::Submitted(r#"{"done":true,"notes":[]}"#.into()),
+        ]);
+        let o = wait_page(&mut f, "p1", NONE, NONE, parse_review).unwrap();
+        assert_eq!(o, Outcome::Reviewed { notes: vec![] });
+        assert_eq!(f.calls, TIMEOUT_CALLS);
+    }
+
+    #[test]
+    fn review_without_value_at_the_deadline_is_timeout_without_notes() {
+        let mut f = Fake::new(vec![]);
+        let o = wait_page(&mut f, "p1", NONE, NONE, parse_review).unwrap();
+        assert_eq!(o, Outcome::Timeout { notes: vec![] });
+        assert_eq!(o.to_json().unwrap(), r#"{"status":"timeout"}"#);
+        assert_eq!(f.calls, TIMEOUT_CALLS);
+    }
+
+    #[test]
+    fn invalid_review_value_is_failed_and_closes() {
+        let mut f = Fake::new(vec![PageState::Submitted(r#"{"q1":[]}"#.into())]);
+        let e = review(&mut f, "<html>", LONG, NONE).unwrap_err();
+        assert!(matches!(e, FlowError::Answer(_)));
         assert_eq!(overlay_closes(&f), 1);
         assert_eq!(closes(&f), 1);
     }
