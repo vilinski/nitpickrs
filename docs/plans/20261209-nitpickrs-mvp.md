@@ -204,7 +204,17 @@ plan: show notes again on matching blocks.
 - **Notes:** a click on a block or a text selection opens a note card at the block.
   Notes collect in a queue. The queue and Send are always visible at the bottom, and a queued note can be removed.
   A started note with text also goes with Send, and it goes into the queue when another block is opened.
-- **Escape:** it closes an open card and drops its text. With an empty queue it closes the page.
+- **Marker (R-14):** a block with at least one note in the queue has a dashed outline until its last note is removed.
+  The block of the open card has the solid outline. Earlier notes do not set the marker.
+- **Editing a queued note (R-14):** the note card opens at the block with the old text. Two ways lead there:
+  the Edit button in the queue row, or a click, Enter or text selection that gives the same block and the same quote
+  as the queued note. Without such a note the card opens empty.
+  So a block has at most one note for the whole block; a second note needs a text selection.
+  Editing changes only the text. The note keeps its place in the queue, its address and its quote.
+  Save, Send, the deadline and the opening of another card replace the old text, so a note never goes out twice.
+  Cancel, Escape and an empty text field keep the old note. Removing a note closes the card that edits it.
+- **Escape:** it closes an open card and drops its text; a queued note that the card edits stays unchanged.
+  With an empty queue it closes the page.
   With notes in the queue the first Escape asks, and the second Escape closes the page without sending.
   The close button of the panel closes at once.
 - **Earlier notes:** `--notes FILE` reads the JSON of one earlier run (`reviewed` or `timeout`) and shows its notes read-only.
@@ -219,8 +229,9 @@ plan: show notes again on matching blocks.
 - **Mermaid:** a `mermaid` block shows as a normal code block until step 5.
 - **Known limit:** the queue lives only in the page. A reload of the page, for example after a theme change
   of the terminal, loses it.
-- **Open live check by the owner:** block click, text selection, send, notes at the deadline, Escape, panel height
-  and the visible bottom bar in agterm. The tests run without a terminal.
+- **Open live check by the owner:** block click, text selection, send, notes at the deadline, Escape, panel height,
+  the visible bottom bar, the marker of blocks with queued notes (also on a table row) and editing a queued note
+  in agterm. The tests run without a terminal.
 
 ### 5. Diagram annotation
 Render Mermaid blocks to inline SVG. Same note JS on SVG nodes and edges. Depends on step 1.
