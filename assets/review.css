@@ -97,5 +97,5 @@ button{height:24px;padding:0 9px;border-radius:5px;border:1px solid #28282a;back
 #queue .ed,#queue .rm{width:22px;height:22px;padding:0;border:0;border-radius:4px;background:none;color:#77777b;justify-content:center}
 #queue .rm{margin-left:-6px}
 .bf{gap:12px}
-#confirm,#err{color:#eee}
+#confirm,#err{color:#ff7b6b;font-weight:600}
 #send{height:32px;padding:0 14px;border-color:#242426;background:#56c5c7;color:#080809;font-weight:600;gap:6px}
