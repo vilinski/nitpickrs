@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 const SCENARIO_JS: &str = include_str!("scenario.js");
+const REVIEW_SCENARIO_JS: &str = include_str!("review_scenario.js");
 const SESSION_PLACEHOLDER: &str = "__SESSION_ID__";
 const MODE_PLACEHOLDER: &str = "__MODE__";
 
@@ -58,6 +59,11 @@ pub struct Live {
     caffeinate: Option<Child>,
     sessions: Vec<String>,
     runs: Vec<Running>,
+}
+
+/// The path of a file in `tests/fixtures`.
+pub fn fixture_path(name: &str) -> String {
+    format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
 /// Finds a program in `PATH`.
@@ -230,6 +236,32 @@ impl Live {
         mode: Option<&str>,
         args: &[&str],
     ) -> usize {
+        self.spawn("ask", session, fixture, mode, args)
+    }
+
+    /// Starts `nitpickrs review FIXTURE ARGS...` like `spawn_ask`, with the scenario of `review`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the files cannot be written or the binary cannot start.
+    pub fn spawn_review(
+        &mut self,
+        session: &str,
+        fixture: &str,
+        mode: Option<&str>,
+        args: &[&str],
+    ) -> usize {
+        self.spawn("review", session, fixture, mode, args)
+    }
+
+    fn spawn(
+        &mut self,
+        command: &str,
+        session: &str,
+        fixture: &str,
+        mode: Option<&str>,
+        args: &[&str],
+    ) -> usize {
         let n = self.runs.len();
         let out = self.dir.join(format!("run-{n}.out"));
         let err = self.dir.join(format!("run-{n}.err"));
@@ -239,11 +271,8 @@ impl Live {
             std::env::var("PATH").unwrap_or_default()
         );
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_nitpickrs"));
-        cmd.arg("ask")
-            .arg(format!(
-                "{}/tests/fixtures/{fixture}",
-                env!("CARGO_MANIFEST_DIR")
-            ))
+        cmd.arg(command)
+            .arg(fixture_path(fixture))
             .args(args)
             .env("PATH", path)
             .env("AGTERM_ENABLED", "1")
@@ -256,7 +285,12 @@ impl Live {
             .stdout(fs::File::create(&out).expect("create the stdout file"))
             .stderr(fs::File::create(&err).expect("create the stderr file"));
         if let Some(mode) = mode {
-            let js = SCENARIO_JS
+            let template = if command == "review" {
+                REVIEW_SCENARIO_JS
+            } else {
+                SCENARIO_JS
+            };
+            let js = template
                 .replace(SESSION_PLACEHOLDER, session)
                 .replace(MODE_PLACEHOLDER, mode);
             let file = self.dir.join(format!("scenario-{n}.html"));
@@ -300,6 +334,18 @@ impl Live {
     /// Runs `nitpickrs ask` and waits for its end.
     pub fn ask(&mut self, session: &str, fixture: &str, mode: Option<&str>, args: &[&str]) -> Ask {
         let run = self.spawn_ask(session, fixture, mode, args);
+        self.wait(run, RUN_LIMIT)
+    }
+
+    /// Runs `nitpickrs review` and waits for its end.
+    pub fn review(
+        &mut self,
+        session: &str,
+        fixture: &str,
+        mode: Option<&str>,
+        args: &[&str],
+    ) -> Ask {
+        let run = self.spawn_review(session, fixture, mode, args);
         self.wait(run, RUN_LIMIT)
     }
 

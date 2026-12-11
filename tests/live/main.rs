@@ -8,6 +8,7 @@
 //! `tests/fit_harness.js` covers other values.
 
 mod harness;
+mod review;
 
 use std::time::Duration;
 
