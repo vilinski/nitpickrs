@@ -1,6 +1,6 @@
 //! The `nitpickrs` command line.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -8,14 +8,17 @@ use clap::{Parser, Subcommand};
 use nitpickrs::answer::Outcome;
 use nitpickrs::flow::{self, FlowError};
 use nitpickrs::presenter::{self, TerminalPresenter};
-use nitpickrs::{page, question};
+use nitpickrs::{earlier, markdown, page, question, review};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const NO_TERMINAL: &str =
     "nitpickrs: no agterm or ngterm session found (AGTERM_SESSION_ID or NGTERM_SESSION_ID)";
 
 #[derive(Parser)]
-#[command(version, about = "Interactive dialogs for coding agents")]
+#[command(
+    version,
+    about = "Interactive dialogs and plan review for coding agents"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
@@ -30,6 +33,20 @@ enum Cmd {
         /// Seconds to wait for the answer; then the page closes and the result is `timeout`
         #[arg(long, default_value_t = 90)]
         timeout: u64,
+    },
+    /// Show a markdown file in the terminal overlay, collect notes and print them as JSON
+    Review {
+        /// The markdown file
+        file: PathBuf,
+        /// Seconds to wait for the notes; then the page closes and the result is `timeout`
+        /// with the notes so far. A long plan needs a larger value that stays below the
+        /// limit of the shell call of the caller
+        #[arg(long, default_value_t = 90)]
+        timeout: u64,
+        /// The JSON output of an earlier `review` run; its notes are shown read-only
+        /// and are not in the new output
+        #[arg(long)]
+        notes: Option<PathBuf>,
     },
 }
 
@@ -82,12 +99,41 @@ fn terminal_presenter() -> Result<TerminalPresenter<presenter::SystemRunner>, Fa
         .ok_or_else(|| Failure::new(NO_TERMINAL.into(), 3))
 }
 
+/// Reads a text file, or fails with exit code 1.
+fn read_input(file: &Path) -> Result<String, Failure> {
+    std::fs::read_to_string(file)
+        .map_err(|e| Failure::new(format!("nitpickrs: cannot read {}: {e}", file.display()), 1))
+}
+
 fn run(cmd: Cmd) -> Result<Outcome, Failure> {
     match cmd {
+        Cmd::Review {
+            file,
+            timeout,
+            notes,
+        } => {
+            let src = read_input(&file)?;
+            let earlier_notes = match &notes {
+                Some(path) => earlier::parse(&read_input(path)?)
+                    .map_err(|e| Failure::new(format!("nitpickrs: {}: {e}", path.display()), 1))?,
+                None => Vec::new(),
+            };
+            let mut p = terminal_presenter()?;
+            let doc = markdown::render(&src);
+            let placed = earlier::place(&doc, earlier_notes);
+            let title = file
+                .file_name()
+                .map_or_else(|| file.to_string_lossy(), |n| n.to_string_lossy());
+            let html = review::render(&title, &doc, &placed, timeout);
+            Ok(flow::review(
+                &mut p,
+                &html,
+                Duration::from_secs(timeout),
+                POLL_INTERVAL,
+            )?)
+        }
         Cmd::Ask { file, timeout } => {
-            let src = std::fs::read_to_string(&file).map_err(|e| {
-                Failure::new(format!("nitpickrs: cannot read {}: {e}", file.display()), 1)
-            })?;
+            let src = read_input(&file)?;
             let q = question::parse(&src)
                 .map_err(|e| Failure::new(format!("nitpickrs: {}: {e}", file.display()), 1))?;
             let mut p = terminal_presenter()?;

@@ -78,5 +78,67 @@ fn help_lists_subcommands() {
     assert_eq!(o.status.code(), Some(0));
     let out = text(&o.stdout);
     assert!(out.contains("ask"), "{out}");
+    assert!(out.contains("review"), "{out}");
     assert!(!out.contains("wait"), "{out}");
+}
+
+#[test]
+fn review_valid_file_without_terminal_exits_3() {
+    let o = nitpickrs(&["review", &fixture("review.md")]);
+    assert_eq!(o.status.code(), Some(3), "{}", text(&o.stderr));
+    assert_eq!(o.stdout, b"");
+    assert!(text(&o.stderr).contains("no agterm or ngterm session found"));
+}
+
+#[test]
+fn review_empty_file_is_valid() {
+    let o = nitpickrs(&["review", &fixture("empty.md")]);
+    assert_eq!(o.status.code(), Some(3), "{}", text(&o.stderr));
+    assert_eq!(o.stdout, b"");
+}
+
+#[test]
+fn review_with_valid_notes_file_exits_3() {
+    for notes in ["notes-reviewed.json", "notes-timeout.json"] {
+        let o = nitpickrs(&["review", &fixture("review.md"), "--notes", &fixture(notes)]);
+        assert_eq!(o.status.code(), Some(3), "{notes}: {}", text(&o.stderr));
+        assert_eq!(o.stdout, b"");
+    }
+}
+
+#[test]
+fn review_missing_file_exits_1() {
+    let missing = fixture("does-not-exist.md");
+    let o = nitpickrs(&["review", &missing]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(o.stdout, b"");
+    let err = text(&o.stderr);
+    assert!(
+        err.contains("cannot read") && err.contains(&missing),
+        "{err}"
+    );
+}
+
+#[test]
+fn review_bad_notes_files_exit_1_and_name_the_file() {
+    for notes in [
+        "does-not-exist.json",
+        "notes-invalid.json",
+        "notes-dismissed.json",
+    ] {
+        let path = fixture(notes);
+        let o = nitpickrs(&["review", &fixture("review.md"), "--notes", &path]);
+        assert_eq!(o.status.code(), Some(1), "{notes}");
+        assert_eq!(o.stdout, b"");
+        let err = text(&o.stderr);
+        assert!(err.contains(&path), "{notes}: {err}");
+    }
+}
+
+#[test]
+fn review_without_file_exits_1() {
+    let o = nitpickrs(&["review"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(o.stdout, b"");
+    assert_ne!(o.stderr, b"");
 }
