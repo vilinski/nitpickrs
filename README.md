@@ -1,0 +1,127 @@
+# nitpickrs
+
+[![CI](https://github.com/vilinski/nitpickrs/actions/workflows/ci.yml/badge.svg)](https://github.com/vilinski/nitpickrs/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/tag/vilinski/nitpickrs?label=version&sort=semver)](https://github.com/vilinski/nitpickrs/tags)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+
+Interactive dialogs and plan review for coding agents.
+
+A coding agent calls `nitpickrs` when it needs a decision or a review from you.
+The program shows a page in the overlay of your terminal and prints your answer as 1 line of compact JSON.
+
+- `nitpickrs ask` shows a question with options. You select an option, write a note, or do both.
+- `nitpickrs review` shows a markdown plan. You click a block or select text and write notes.
+
+The agent writes a few lines of text and reads a few lines of JSON, so a question costs few tokens.
+
+## Requirements
+
+- The terminal [agterm](https://github.com/umputun/agterm) or ngterm. The program uses the overlay of the session that it runs in.
+- The Rust toolchain, for the installation.
+
+## Install
+
+```sh
+cargo install \
+  --git https://github.com/vilinski/nitpickrs \
+  --tag v0.2.0
+```
+
+For Claude Code and Codex there is a skill, the plugin `nitpickrs` of the marketplace [vilinski/skills](https://github.com/vilinski/skills):
+
+```sh
+claude plugin marketplace add \
+  vilinski/skills
+claude plugin install \
+  nitpickrs@vilinski
+```
+
+## Ask a question
+
+Write the question to a file:
+
+```markdown
+---
+ask: Which store for sessions?
+---
+- *Redis | already runs the job queue
+  + sub-ms reads
+  - another service
+- Postgres table | no new service
+```
+
+```sh
+nitpickrs ask question.md
+```
+
+```json
+{"status":"answered","a":{"q1":["redis"],"note":"only for production"}}
+```
+
+| Syntax | Meaning |
+|---|---|
+| `ask: ...` in the frontmatter | The question |
+| `multi: true` in the frontmatter | You can select several options |
+| `- Label` at column 0 | An option |
+| `- Label \| subtitle` | An option with a grey second line |
+| `- *Label` | The recommended option. The page selects it at the start |
+| indented `+ ...` and `- ...` | The pros and cons of the option above |
+
+The id of an option is its label in lower case, with one `-` for each run of characters that are not letters or digits.
+
+## Review a plan
+
+```sh
+nitpickrs review plan.md
+```
+
+```json
+{"status":"reviewed","notes":[{"at":"h2:Rollout/p3","quote":"switch DNS","note":"who owns this?"}]}
+```
+
+`at` is the address of the block: the heading, then the type and the number of the block below it.
+`quote` is the selected text, when you selected text and not a whole block.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--timeout SECS` | 600 | The time for the whole command. The page sends your notes shortly before the end |
+| `--idle SECS` | 240 | The page sends your notes and closes after this time without input |
+| `--notes FILE` | | The output of an earlier run. The page shows its notes read-only, and the new output has only new notes |
+
+`nitpickrs ask` has `--timeout SECS` with the default 90.
+
+## Result
+
+| Exit code | Status | Meaning |
+|---|---|---|
+| 0 | `answered`, `reviewed` | You sent an answer or your notes |
+| 2 | `dismissed` | You closed the page |
+| 4 | `timeout` | No answer in time. `review` adds the notes that you wrote until then |
+| 3 | | No session of agterm or ngterm. The message is on stderr |
+| 1 | | An error, for example an input file with the wrong format |
+
+While a page is open, the session has the status `blocked`, so the sidebar of the terminal shows that the agent waits for you.
+
+## Development
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test
+```
+
+The page tests need Node.js.
+The live tests open the pages in a real agterm session:
+
+```sh
+cargo test \
+  --test live \
+  -- --ignored
+```
+
+[AGENTS.md](AGENTS.md) has the rules for agents that change this repository.
+The decisions and the open steps are in [docs/plans](docs/plans/20261209-nitpickrs-mvp.md).
+
+## License
+
+MIT or Apache-2.0, at your option. See `LICENSE-MIT` and `LICENSE-APACHE`.

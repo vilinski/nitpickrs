@@ -1,0 +1,60 @@
+# Instructions for agents
+
+nitpickrs is a Rust command line program.
+A coding agent calls it to ask a human a question (`ask`) or to get the notes of a human on a markdown plan (`review`).
+The page opens in the overlay of the terminal agterm or ngterm, and the result comes back as 1 line of JSON.
+
+## Read first
+
+- `docs/plans/20261209-nitpickrs-mvp.md` holds the decisions, the formats and the open steps. Read the part for your task before you change code.
+- `docs/design/review-page.html` is the design reference of the review page. Do not change the look on your own idea.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `src/main.rs` | The command line and the exit codes |
+| `src/question.rs`, `src/page.rs` | The input format of `ask` and its page |
+| `src/markdown.rs`, `src/earlier.rs`, `src/review.rs` | The markdown renderer with block addresses, the earlier notes and the review page |
+| `src/presenter.rs` | The calls to `agtermctl` and `ngtermctl` |
+| `src/flow.rs`, `src/answer.rs` | The wait for the answer and the output JSON |
+| `assets/` | The scripts and styles of the pages. They are built into the program |
+| `tests/` | Tests of the command line, the pages (with Node.js) and, in `tests/live/`, the real terminal |
+
+## Checks
+
+Run these before each commit. All must pass.
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test
+```
+
+The page tests need Node.js on `PATH`.
+
+After a change to a page or to the presenter, also run the live tests.
+They need a running agterm and open their own background session.
+
+```sh
+cargo test \
+  --test live \
+  -- --ignored
+```
+
+## Rules
+
+- No `unwrap()` or `expect()` outside tests. Return a `Result` with an error type made with `thiserror`.
+- Each public item has a doc comment. Clippy runs with the lints of `Cargo.toml`; use `#[expect(..., reason = "...")]`, not `#[allow]`.
+- A Rust file has at most 500 lines (`tests/file_size.rs`). Split a file by responsibility before it reaches the limit.
+- A page is 1 file without external resources. `tests/page.rs` and `tests/review_page.rs` limit its size.
+- agterm and ngterm differ only in 4 names. Add each terminal call through the name table of the presenter, for both terminals.
+- The output is 1 line of compact JSON on stdout. Messages for people go to stderr. Do not change an exit code or a field name without a decision of the owner.
+- Write text for people (docs, comments, messages) in short sentences and active voice, with 1 word for 1 meaning. Do not use the em dash.
+- Do not write a `CHANGELOG.md` by hand.
+- Commit messages have no `Co-Authored-By` line.
+
+## Release
+
+Set the version in `Cargo.toml`, run the checks, commit, and push the tag `v<version>`.
+The skill for Claude Code and Codex is the plugin `nitpickrs` in the repository `vilinski/skills`; update its install command after a release.

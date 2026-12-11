@@ -1,3 +1,0 @@
-# Routing thresholds. Learning changes this file in small bounded steps.
-clarify_uncertainty = 0.6
-direct_uncertainty = 0.3
