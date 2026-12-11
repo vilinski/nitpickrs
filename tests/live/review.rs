@@ -2,7 +2,9 @@
 //! selects text, writes notes and presses buttons inside the page. It reports its measures as
 //! the text of a note. A step that goes wrong becomes a note `scenario error: ...`.
 //! The tests cover: click and selection, a long document, the deadline, Escape, earlier notes
-//! and the end after the idle time (with a queued note and without notes).
+//! and the end after the idle time (with a queued note and without notes). The earlier notes
+//! include a changed text (badge) and a lost note (list `#orphans`). `review_notes.rs` has the
+//! tests of the block kinds, the marker, removing and editing notes.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -13,12 +15,12 @@ use super::harness::{Ask, Live, fixture_path};
 use super::{assert_fits, assert_no_session_left, assert_panel_width, assert_send_visible, number};
 
 pub const SHORT: &str = "live-review.md";
-const LONG: &str = "review.md";
+pub const LONG: &str = "review.md";
 /// The scenario waits 4 s between the two Escape keys. The page must stay open for most of it.
 const ESCAPE_PAUSE_MIN: Duration = Duration::from_millis(3500);
 
 /// The JSON that `nitpickrs review` printed. A scenario error fails the test with its reason.
-fn output(a: &Ask, code: i32, status: &str) -> Value {
+pub fn output(a: &Ask, code: i32, status: &str) -> Value {
     let out: Value = serde_json::from_str(&a.stdout)
         .unwrap_or_else(|e| panic!("stdout is no JSON ({e}): {}\n{}", a.stdout, a.stderr));
     for n in out["notes"].as_array().map_or(&[][..], Vec::as_slice) {
@@ -39,7 +41,7 @@ fn output(a: &Ask, code: i32, status: &str) -> Value {
     out
 }
 
-fn notes(out: &Value) -> &[Value] {
+pub fn notes(out: &Value) -> &[Value] {
     out["notes"].as_array().map_or(&[][..], Vec::as_slice)
 }
 
@@ -49,12 +51,12 @@ fn report(note: &Value) -> Value {
     serde_json::from_str(text).unwrap_or_else(|_| panic!("the note is no report: {note}"))
 }
 
-fn assert_note(n: &Value, at: &str, quote: &str) {
+pub fn assert_note(n: &Value, at: &str, quote: &str) {
     assert_eq!(n["at"], at, "wrong block: {n}");
     assert_eq!(n["quote"], quote, "wrong quote: {n}");
 }
 
-fn assert_closed(live: &Live, session: &str) {
+pub fn assert_closed(live: &Live, session: &str) {
     assert!(
         !live.has_overlay(session),
         "the overlay is still open after the answer"
@@ -256,15 +258,47 @@ fn review_shows_earlier_notes_and_sends_only_new_ones() {
     );
     assert_eq!(n[0]["at"], "h2:Rollout/li2");
     let r = report(&n[0]);
-    assert_eq!(r["asides"], 1, "wrong number of earlier notes: {r}");
+    let text_of = |key: &str| r[key].as_str().unwrap_or_default().to_string();
+    // Two earlier notes sit at a block. The third has no block: it is in the list `#orphans`.
+    assert_eq!(r["asides"], 2, "wrong number of earlier notes: {r}");
     assert_eq!(
         r["afterParagraph"], true,
         "the earlier note is not directly after its paragraph: {r}"
     );
-    let text = r["asideText"].as_str().unwrap_or_default();
+    let text = text_of("asideText");
     assert!(
         text.contains("switch DNS") && text.contains("who owns this?"),
         "wrong earlier note: {r}"
+    );
+    assert!(
+        r["paragraphBadge"].is_null(),
+        "the unchanged note has a badge: {r}"
+    );
+    assert_eq!(r["li1Badge"], "text changed", "wrong badge in li1: {r}");
+    let li1 = text_of("li1Text");
+    assert!(
+        li1.contains("an older step that was removed") && li1.contains("is this still true?"),
+        "wrong earlier note in li1: {r}"
+    );
+    assert_eq!(r["orphans"], true, "no list of lost notes: {r}");
+    assert_eq!(
+        r["orphansBeforeDoc"], true,
+        "the list of lost notes is not above the document: {r}"
+    );
+    let lost = text_of("orphansText");
+    assert!(
+        ["h2:Gone/p9", "a block of an older file", "where did it go?"]
+            .iter()
+            .all(|s| lost.contains(s)),
+        "wrong list of lost notes: {r}"
+    );
+    assert_eq!(
+        r["notedBefore"], 0,
+        "an earlier note set the class noted: {r}"
+    );
+    assert_eq!(
+        r["cardAfterEarlierClick"], false,
+        "a click on an earlier note opened the card: {r}"
     );
     assert_no_session_left(&mut live);
 }

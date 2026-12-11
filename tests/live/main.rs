@@ -8,11 +8,13 @@
 //! `tests/fit_harness.js` covers other values.
 //!
 //! This file holds the `ask` tests and the status test of both commands. `review.rs` holds the
-//! `review` tests (notes, deadline, idle end, Escape, earlier notes). `harness.rs` is the guard.
+//! `review` tests (notes, deadline, idle end, Escape, earlier notes). `review_notes.rs` holds the
+//! tests of the blocks and of editing notes. `harness.rs` is the guard.
 //! `Live::spawn` gives `nitpickrs` the pane id of the test session, never the inherited one.
 
 mod harness;
 mod review;
+mod review_notes;
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};

@@ -4,9 +4,11 @@
 // setTimeout is used on purpose: a hidden web view may not draw frames (no requestAnimationFrame)
 // and may not fire a ResizeObserver.
 // The reports go out as the text of a note, because that text reaches stdout of `nitpickrs review`.
+// The scenario clicks and presses buttons by script (`mouseup`, `click`). It measures the real
+// layout of the page, but it does not prove the behaviour of a real mouse or a real keyboard.
 (function () {
   "use strict";
-  // notes, long, deadline, escape, earlier, idle: see MODES.
+  // notes, long, deadline, escape, earlier, idle, blocks, edit: see MODES.
   const MODE = "__MODE__";
   const { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit } = npLive;
   const STEP_WAIT_MS = 4000;
@@ -172,14 +174,38 @@
     escape();
   }
 
+  function badgeOf(aside) {
+    const b = aside ? aside.querySelector(".badge") : null;
+    return b ? b.textContent : null;
+  }
+
+  // The earlier notes of tests/fixtures/live-notes.json: one at its paragraph, one with a changed
+  // text in the item li1, one without a block (the list `#orphans`).
   async function modeEarlier() {
     const s = await waitForFit();
     const p = block("h2:Rollout/p1");
+    const li1 = block("h2:Rollout/li1");
     const next = p.nextElementSibling;
+    const inLi1 = li1.querySelector("aside.earlier");
+    const orphans = $("orphans");
     const rep = report(s);
     rep.asides = document.querySelectorAll("aside.earlier").length;
     rep.afterParagraph = !!next && next.matches("aside.earlier");
     rep.asideText = next ? next.textContent : "";
+    rep.paragraphBadge = badgeOf(next);
+    rep.li1Badge = badgeOf(inLi1);
+    rep.li1Text = inLi1 ? inLi1.textContent : "";
+    rep.orphans = !!orphans;
+    rep.orphansBeforeDoc = !!orphans
+      && !!(orphans.compareDocumentPosition($("doc")) & Node.DOCUMENT_POSITION_FOLLOWING);
+    rep.orphansText = orphans ? orphans.textContent : "";
+    rep.notedBefore = document.querySelectorAll(".noted").length;
+    // A click on an earlier note, on its text and on its badge, opens no card.
+    for (const el of document.querySelectorAll("aside.earlier .n, aside.earlier .badge")) {
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+    }
+    await sleep(300);
+    rep.cardAfterEarlierClick = !$("card").hidden;
     await clickBlock("h2:Rollout/li2");
     writeNote(JSON.stringify(rep));
     $("send").click();
@@ -194,6 +220,131 @@
     expect($("card").hidden && $("queue").children.length === 1, "Add note did not queue the note");
   }
 
+  function outline(b) { return getComputedStyle(b).outlineStyle; }
+
+  // The most that the card may be below its anchor, in CSS px. Measured in the real panel: the gap
+  // is the card margin, 8-9 px, below a heading, paragraph, table or code block. For a list item it
+  // is the first text line plus that margin, 30 px. 40 px leaves room for a taller line and still
+  // fails when the card lands behind a long sibling or at the end of the document.
+  const CARD_GAP_MAX = 40;
+  const EPS = 0.5;
+
+  // The card is at `b`: it is in the right place in the tree and on the screen.
+  function expectCardAt(at, b) {
+    const card = $("card");
+    const c = card.getBoundingClientRect();
+    let top;
+    let where;
+    if (b.tagName === "LI") {
+      const list = b.querySelector(":scope > ul, :scope > ol");
+      expect(!!list, at + " has no nested list");
+      expect(card.parentElement === b && card.nextElementSibling === list,
+        "the card of " + at + " is not directly before the nested list");
+      top = b.getBoundingClientRect().top;
+      where = "the top of the item";
+      expect(c.bottom <= list.getBoundingClientRect().top + EPS,
+        "the card of " + at + " reaches into the nested list: " + c.bottom + " > " + list.getBoundingClientRect().top);
+    } else if (b.tagName === "TR") {
+      const table = b.closest("table");
+      expect(card === table.nextElementSibling, "the card of " + at + " is not directly after its table");
+      top = table.getBoundingClientRect().bottom;
+      where = "the bottom of the table";
+    } else {
+      expect(card === b.nextElementSibling, "the card of " + at + " is not directly after the block");
+      top = b.getBoundingClientRect().bottom;
+      where = "the bottom of the block";
+    }
+    expect(c.top >= top - EPS, "the card of " + at + " is above " + where + ": " + c.top + " < " + top);
+    expect(c.top <= top + CARD_GAP_MAX,
+      "the card of " + at + " is " + (c.top - top) + " px below " + where);
+  }
+
+  function expectNoted(at, noted) {
+    const b = block(at);
+    expect(b.classList.contains("noted") === noted,
+      at + (noted ? " has no class noted" : " has the class noted"));
+    expect((outline(b) === "dashed") === noted,
+      at + " has the outline " + outline(b) + (noted ? ", not dashed" : ""));
+  }
+
+  function rowOf(text) {
+    const rows = Array.from($("queue").children);
+    const row = rows.find(function (li) { return li.querySelector(".n").textContent === text; });
+    if (!row) { throw new Error("no queue row " + text); }
+    return row;
+  }
+
+  const BLOCKS = [
+    { at: "h2:Rollout", quote: "Rollout" },
+    { at: "h1:Plan/p1", prefix: "Overview of the plan" },
+    { at: "h2:Rollout/li1", quote: "Prepare" },
+    { at: "h2:Rollout/tr2", quote: "a 1 x" },
+    { at: "h2:Rollout/code2", quote: "graph TD A --> B" },
+  ];
+  const UNNOTED = ["h2:Rollout/li2", "h2:Rollout/p1", "h2:Rollout/tr1", "h2:Rollout/tr3"];
+
+  // Click five kinds of block: the card, its place, the marker, removing a note, Send.
+  async function modeBlocks() {
+    await waitForSettled();
+    for (let i = 0; i < BLOCKS.length; i += 1) {
+      const t = BLOCKS[i];
+      const b = await clickBlock(t.at);
+      expect(b.classList.contains("card-here"), t.at + " has no class card-here");
+      expect(outline(b) === "solid", t.at + " has the outline " + outline(b) + " while its card is open");
+      const q = $("card-quote").textContent;
+      expect(t.quote !== undefined ? q === t.quote : q.startsWith(t.prefix),
+        "the quote of " + t.at + " is " + q);
+      expectCardAt(t.at, b);
+      writeNote("note " + t.at);
+      $("card-add").click();
+      expect($("card").hidden && $("queue").children.length === i + 1, "Add note did not queue " + t.at);
+      expect(!b.classList.contains("card-here"), t.at + " keeps the class card-here after Add note");
+    }
+    BLOCKS.forEach(function (t) { expectNoted(t.at, true); });
+    UNNOTED.forEach(function (at) { expectNoted(at, false); });
+    expect(document.querySelectorAll(".noted").length === BLOCKS.length, "the page has another noted block");
+
+    rowOf("note h1:Plan/p1").querySelector(".rm").click();
+    expect($("queue").children.length === BLOCKS.length - 1, "the queue has not four rows");
+    expectNoted("h1:Plan/p1", false);
+    BLOCKS.filter(function (t) { return t.at !== "h1:Plan/p1"; })
+      .forEach(function (t) { expectNoted(t.at, true); });
+    $("send").click();
+  }
+
+  // Edit a queued note with the button Edit and with a click on its block.
+  async function modeEdit() {
+    await waitForSettled();
+    const li1 = await clickBlock("h2:Rollout/li1");
+    writeNote("first");
+    $("card-add").click();
+    await clickBlock("h2:Rollout/li2");
+    writeNote("second");
+    $("card-add").click();
+    expect($("queue").children.length === 2, "the queue has not two rows");
+
+    rowOf("first").querySelector(".ed").click();
+    expect(!$("card").hidden && li1.classList.contains("card-here"), "Edit did not open the card at li1");
+    // This document has no nested list, so the card is the last child of the item.
+    expect($("card").parentElement === li1, "the card is not inside li1");
+    expect($("card-note").value === "first", "the card holds " + $("card-note").value);
+    expect($("card-add").textContent === "Save note", "the button says " + $("card-add").textContent);
+    writeNote("first edited");
+    $("card-add").click();
+    expect($("card").hidden, "Save note did not close the card");
+    expect($("queue").children.length === 2, "Save note changed the number of rows");
+    expect($("queue").children[0].querySelector(".n").textContent === "first edited",
+      "the first row shows " + $("queue").children[0].querySelector(".n").textContent);
+
+    await clickBlock("h2:Rollout/li1");
+    expect($("card-note").value === "first edited", "the click opened the card with " + $("card-note").value);
+    expect($("card-add").textContent === "Save note", "the button says " + $("card-add").textContent);
+    expect($("queue").children.length === 2, "the click added a row");
+    writeNote("first edited twice");
+    // The card stays open: Send takes the started text in place of the old one.
+    $("send").click();
+  }
+
   const MODES = {
     notes: modeNotes,
     long: modeLong,
@@ -201,6 +352,8 @@
     escape: modeEscape,
     earlier: modeEarlier,
     idle: modeIdle,
+    blocks: modeBlocks,
+    edit: modeEdit,
   };
 
   // Report a failed step as a note, so that the test shows the reason.
