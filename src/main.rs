@@ -100,7 +100,11 @@ fn main() -> ExitCode {
 
 fn terminal_presenter() -> Result<TerminalPresenter<presenter::SystemRunner>, Failure> {
     presenter::detect(|k| std::env::var(k).ok())
-        .map(|(t, s)| TerminalPresenter::new(t, s))
+        .map(|(t, s)| {
+            // An empty value counts as not set.
+            let pane = std::env::var(t.pane_var).ok().filter(|p| !p.is_empty());
+            TerminalPresenter::new(t, s, pane)
+        })
         .ok_or_else(|| Failure::new(NO_TERMINAL.into(), 3))
 }
 

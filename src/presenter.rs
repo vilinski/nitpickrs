@@ -11,6 +11,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
+mod tree;
+
 /// The names that differ between agterm and ngterm.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Terminal {
@@ -22,6 +24,9 @@ pub struct Terminal {
     pub enabled_var: &'static str,
     /// The variable with the id of the current session.
     pub session_var: &'static str,
+    /// The variable with the id of the current pane.
+    /// Not checked for ngterm: neither `NGTERM_PANE_ID` nor the status command of ngterm.
+    pub pane_var: &'static str,
 }
 
 /// The known terminals, in the order of detection.
@@ -31,12 +36,14 @@ pub const TERMINALS: [Terminal; 2] = [
         command: "agtermctl",
         enabled_var: "AGTERM_ENABLED",
         session_var: "AGTERM_SESSION_ID",
+        pane_var: "AGTERM_PANE_ID",
     },
     Terminal {
         name: "ngterm",
         command: "ngtermctl",
         enabled_var: "NGTERM_ENABLED",
         session_var: "NGTERM_SESSION_ID",
+        pane_var: "NGTERM_PANE_ID",
     },
 ];
 
@@ -111,6 +118,14 @@ pub trait Presenter {
     fn close_overlay(&mut self, page: &str);
     /// Removes the temp files of the page. Best effort, never fails.
     fn close(&mut self, page: &str);
+    /// Shows that the agent waits for the human: remembers the status of the session
+    /// and sets the status `blocked`. Best effort, never fails.
+    ///
+    /// Call it after the page opened, and call [`Presenter::clear_waiting`] when it is done.
+    fn signal_waiting(&mut self);
+    /// Sets the status that [`Presenter::signal_waiting`] remembered.
+    /// Best effort, never fails. Does nothing when nothing was remembered.
+    fn clear_waiting(&mut self);
 }
 
 /// The output of one finished command.
@@ -160,16 +175,21 @@ const PANEL_WIDTH: &str = "768";
 pub struct TerminalPresenter<R: Runner> {
     terminal: &'static Terminal,
     session: String,
+    pane: Option<String>,
     runner: R,
     temp_root: PathBuf,
+    /// The status that `clear_waiting` sets, remembered by `signal_waiting`.
+    restore_status: Option<String>,
 }
 
 impl TerminalPresenter<SystemRunner> {
     /// A presenter for `session` that runs the real control program
     /// and keeps its pages in the temp directory of the system.
+    ///
+    /// `pane` is the id of the pane of the agent, when the terminal sets one.
     #[must_use]
-    pub fn new(terminal: &'static Terminal, session: String) -> Self {
-        Self::with_runner(terminal, session, SystemRunner, std::env::temp_dir())
+    pub fn new(terminal: &'static Terminal, session: String, pane: Option<String>) -> Self {
+        Self::with_runner(terminal, session, pane, SystemRunner, std::env::temp_dir())
     }
 }
 
@@ -211,62 +231,36 @@ fn failure_text<T>(reply: Option<&Reply<T>>, out: &RunOutput) -> String {
         .unwrap_or_else(|| out.stdout.trim().to_string())
 }
 
-#[derive(Deserialize)]
-struct TreeResult {
-    tree: TreeRoot,
-}
-
-#[derive(Deserialize)]
-struct TreeRoot {
-    #[serde(default)]
-    workspaces: Vec<TreeWorkspace>,
-}
-
-#[derive(Deserialize)]
-struct TreeWorkspace {
-    #[serde(default)]
-    sessions: Vec<TreeSession>,
-}
-
-#[derive(Deserialize)]
-struct TreeSession {
-    id: String,
-    #[serde(default, rename = "htmlOverlays")]
-    html_overlays: Vec<TreeOverlay>,
-}
-
-#[derive(Deserialize)]
-struct TreeOverlay {
-    id: String,
-}
-
-impl TreeRoot {
-    /// True unless the tree shows that the slot of `session` holds an overlay other than `page`.
-    /// `tree --json` lists only the frontmost window. A session that is not in the list may live
-    /// in another window, so the tree cannot prove that a foreign overlay is open there.
-    fn may_close(&self, session: &str, page: &str) -> bool {
-        self.workspaces
-            .iter()
-            .flat_map(|w| &w.sessions)
-            .find(|s| s.id == session)
-            .is_none_or(|s| s.html_overlays.iter().any(|o| o.id == page))
-    }
-}
-
 impl<R: Runner> TerminalPresenter<R> {
     /// A presenter with its own runner and temp directory, for tests.
     pub const fn with_runner(
         terminal: &'static Terminal,
         session: String,
+        pane: Option<String>,
         runner: R,
         temp_root: PathBuf,
     ) -> Self {
         Self {
             terminal,
             session,
+            pane,
             runner,
             temp_root,
+            restore_status: None,
         }
+    }
+
+    /// Runs `session status STATE` for the session and, when set, the pane.
+    /// Ignores every error: the status is only a signal for the human.
+    fn set_status(&self, state: &str) {
+        let mut args = vec!["session".to_string(), "status".into(), state.into()];
+        if let Some(pane) = &self.pane {
+            args.push("--pane-id".into());
+            args.push(pane.clone());
+        }
+        args.push("--target".into());
+        args.push(self.session.clone());
+        let _ = self.run(&args);
     }
 
     fn run(&self, args: &[String]) -> Result<RunOutput, PresentError> {
@@ -409,14 +403,9 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
         // close --target SESSION` is assumed. `close` has no page id, so it closes whatever
         // overlay is in the slot. Close unless the tree shows a different overlay in the
         // session of this presenter. Without a readable tree, do nothing.
-        let tree_args = vec!["tree".to_string(), "--json".into()];
-        let Ok(out) = self.run(&tree_args) else {
-            return;
-        };
-        let still_open = serde_json::from_str::<Reply<TreeResult>>(out.stdout.trim())
-            .ok()
-            .and_then(|r| r.result)
-            .is_some_and(|r| r.tree.may_close(&self.session, page));
+        let still_open = self
+            .read_tree()
+            .is_some_and(|t| t.may_close(&self.session, page));
         if !still_open {
             return;
         }
@@ -428,6 +417,19 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
             self.session.clone(),
         ];
         let _ = self.run(&args);
+    }
+
+    fn signal_waiting(&mut self) {
+        // NGTERM_PANE_ID and the status command of ngterm are not checked: ngterm gets the same
+        // command through the name table.
+        self.restore_status = Some(self.status_to_restore());
+        self.set_status("blocked");
+    }
+
+    fn clear_waiting(&mut self) {
+        if let Some(state) = self.restore_status.take() {
+            self.set_status(&state);
+        }
     }
 
     fn close(&mut self, page: &str) {

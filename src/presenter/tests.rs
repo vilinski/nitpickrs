@@ -4,6 +4,8 @@ use super::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+mod status;
+
 fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
     let m: HashMap<String, String> = pairs
         .iter()
@@ -16,13 +18,25 @@ fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
 fn table_values() {
     let a = &TERMINALS[0];
     assert_eq!(
-        [a.name, a.command, a.enabled_var, a.session_var],
-        ["agterm", "agtermctl", "AGTERM_ENABLED", "AGTERM_SESSION_ID"]
+        [a.name, a.command, a.enabled_var, a.session_var, a.pane_var],
+        [
+            "agterm",
+            "agtermctl",
+            "AGTERM_ENABLED",
+            "AGTERM_SESSION_ID",
+            "AGTERM_PANE_ID"
+        ]
     );
     let n = &TERMINALS[1];
     assert_eq!(
-        [n.name, n.command, n.enabled_var, n.session_var],
-        ["ngterm", "ngtermctl", "NGTERM_ENABLED", "NGTERM_SESSION_ID"]
+        [n.name, n.command, n.enabled_var, n.session_var, n.pane_var],
+        [
+            "ngterm",
+            "ngtermctl",
+            "NGTERM_ENABLED",
+            "NGTERM_SESSION_ID",
+            "NGTERM_PANE_ID"
+        ]
     );
 }
 
@@ -188,7 +202,7 @@ impl Drop for Root {
 }
 
 fn presenter<'a>(f: &'a FakeRunner, root: &Root) -> TerminalPresenter<&'a FakeRunner> {
-    TerminalPresenter::with_runner(&TERMINALS[0], "sess1".into(), f, root.0.clone())
+    TerminalPresenter::with_runner(&TERMINALS[0], "sess1".into(), None, f, root.0.clone())
 }
 
 #[test]
@@ -381,7 +395,8 @@ fn close_overlay_runs_the_close_command_for_each_terminal() {
     for (terminal, program) in [(&TERMINALS[0], "agtermctl"), (&TERMINALS[1], "ngtermctl")] {
         let root = Root::new("closeov");
         let f = FakeRunner::new(vec![ok(&tree_reply(Some("p1"))), ok("")]);
-        let mut p = TerminalPresenter::with_runner(terminal, "sess1".into(), &f, root.0.clone());
+        let mut p =
+            TerminalPresenter::with_runner(terminal, "sess1".into(), None, &f, root.0.clone());
         p.close_overlay("p1");
         let calls = f.calls.borrow();
         assert_eq!(calls.len(), 2);
