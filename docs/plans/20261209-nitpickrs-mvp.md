@@ -87,6 +87,10 @@ later.
   - Each test creates its own background session with a unique name, runs the real `nitpickrs`
     binary against it and always closes it. The session runs a `sleep` command, so it also closes
     by itself when the test is killed. The test never selects or changes another session.
+  - The session name is `np-live-<pid>-<number>`. The test finds leftover sessions by their ids, not
+    by name, and fails when one of them stays open. So the owner does not check this by hand. A
+    session with another name, such as `np-live-check`, is not from the test, and the test never
+    closes it.
   - A wrapper for `agtermctl`, first in `PATH`, adds a scenario script to the page and then runs the
     real `agtermctl`. The program has no code for the test.
   - The script clicks and types inside the page. So the check does not prove the behaviour of a
