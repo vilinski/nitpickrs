@@ -3,6 +3,7 @@
 const nitpick = (function () {
   "use strict";
   const host = window.agterm || window.ngterm;
+  const NO_HOST = "No terminal host found (window.agterm or window.ngterm).";
 
   function show(text) {
     const err = document.getElementById("err");
@@ -19,7 +20,7 @@ const nitpick = (function () {
       if (typeof onFail === "function") { onFail(); }
     }
     if (!host) {
-      fail("No terminal host found (window.agterm or window.ngterm). Cannot " + action + ".");
+      fail(NO_HOST + " Cannot " + action + ".");
       return;
     }
     try {
@@ -102,7 +103,12 @@ const nitpick = (function () {
   }
 
   // Fit once, then again when the body size or the window size changes.
+  // Without a terminal host there is nothing to fit: the error line shows the notice instead.
   function watchSize() {
+    if (!host) {
+      show(NO_HOST);
+      return;
+    }
     fit();
     if (window.ResizeObserver) { new ResizeObserver(fit).observe(document.body); }
     // A zoom change can change the viewport without a change of the body height in CSS pixels.

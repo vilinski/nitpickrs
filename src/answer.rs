@@ -38,7 +38,7 @@ pub fn parse_submitted(value: &str) -> Result<Answer, AnswerError> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Note {
-    /// The address of the place: a line range or a block of the file.
+    /// The address of a block of the file, for example `h2:Rollout/p3` (see the plan, "Block addresses").
     pub at: String,
     /// The selected text, when the human selected text and did not pick a whole block.
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -193,16 +193,16 @@ mod tests {
     fn reviewed_json_with_and_without_quote() {
         let o = Outcome::Reviewed {
             notes: vec![
-                note("L3-L5", Some("the text"), "why?"),
-                note("L9", None, "ok?"),
+                note("h2:Plan/p3", Some("the text"), "why?"),
+                note("h2:Plan/li2", None, "ok?"),
             ],
         };
         assert_eq!(
             o.to_json().unwrap(),
             concat!(
                 r#"{"status":"reviewed","notes":["#,
-                r#"{"at":"L3-L5","quote":"the text","note":"why?"},"#,
-                r#"{"at":"L9","note":"ok?"}]}"#
+                r#"{"at":"h2:Plan/p3","quote":"the text","note":"why?"},"#,
+                r#"{"at":"h2:Plan/li2","note":"ok?"}]}"#
             )
         );
     }
@@ -218,14 +218,14 @@ mod tests {
     #[test]
     fn timeout_json_with_notes() {
         let o = Outcome::Timeout {
-            notes: vec![note("L1", Some("q"), "n"), note("L2", None, "m")],
+            notes: vec![note("h2:Plan/p1", Some("q"), "n"), note("p2", None, "m")],
         };
         assert_eq!(
             o.to_json().unwrap(),
             concat!(
                 r#"{"status":"timeout","notes":["#,
-                r#"{"at":"L1","quote":"q","note":"n"},"#,
-                r#"{"at":"L2","note":"m"}]}"#
+                r#"{"at":"h2:Plan/p1","quote":"q","note":"n"},"#,
+                r#"{"at":"p2","note":"m"}]}"#
             )
         );
     }
@@ -273,24 +273,24 @@ mod tests {
     #[test]
     fn parses_done_review() {
         let o = parse_review(
-            r#"{"done":true,"notes":[{"at":"L1","quote":"q","note":"n"},{"at":"b2","note":"m"}]}"#,
+            r#"{"done":true,"notes":[{"at":"h2:A/p1","quote":"q","note":"n"},{"at":"p2","note":"m"}]}"#,
         )
         .unwrap();
         assert_eq!(
             o,
             Outcome::Reviewed {
-                notes: vec![note("L1", Some("q"), "n"), note("b2", None, "m")]
+                notes: vec![note("h2:A/p1", Some("q"), "n"), note("p2", None, "m")]
             }
         );
     }
 
     #[test]
     fn parses_review_at_the_deadline() {
-        let o = parse_review(r#"{"done":false,"notes":[{"at":"L1","note":"n"}]}"#).unwrap();
+        let o = parse_review(r#"{"done":false,"notes":[{"at":"h2:A/p1","note":"n"}]}"#).unwrap();
         assert_eq!(
             o,
             Outcome::Timeout {
-                notes: vec![note("L1", None, "n")]
+                notes: vec![note("h2:A/p1", None, "n")]
             }
         );
     }
@@ -311,16 +311,16 @@ mod tests {
     fn blank_note_dropped_and_blank_quote_removed() {
         let o = parse_review(
             r#"{"done":true,"notes":[
-                {"at":"L1","note":""},
-                {"at":"L2","note":" \n\t "},
-                {"at":"L3","quote":"  ","note":"keep"},
-                {"at":"L4","quote":"","note":"keep too"}]}"#,
+                {"at":"p1","note":""},
+                {"at":"p2","note":" \n\t "},
+                {"at":"p3","quote":"  ","note":"keep"},
+                {"at":"p4","quote":"","note":"keep too"}]}"#,
         )
         .unwrap();
         assert_eq!(
             o,
             Outcome::Reviewed {
-                notes: vec![note("L3", None, "keep"), note("L4", None, "keep too")]
+                notes: vec![note("p3", None, "keep"), note("p4", None, "keep too")]
             }
         );
     }
@@ -331,9 +331,9 @@ mod tests {
             r#"{"notes":[]}"#,
             r#"{"done":true}"#,
             r#"{"done":true,"notes":[],"extra":1}"#,
-            r#"{"done":true,"notes":[{"at":"L1"}]}"#,
+            r#"{"done":true,"notes":[{"at":"p1"}]}"#,
             r#"{"done":true,"notes":[{"note":"n"}]}"#,
-            r#"{"done":true,"notes":[{"at":"L1","note":"n","x":1}]}"#,
+            r#"{"done":true,"notes":[{"at":"p1","note":"n","x":1}]}"#,
             r#"{"done":"yes","notes":[]}"#,
             "not json",
         ] {
@@ -347,7 +347,7 @@ mod tests {
         assert_eq!(Outcome::Dismissed.exit_code(), 2);
         assert_eq!(Outcome::Timeout { notes: vec![] }.exit_code(), 4);
         assert_eq!(Outcome::Reviewed { notes: vec![] }.exit_code(), 0);
-        let notes = vec![note("L1", None, "x")];
+        let notes = vec![note("p1", None, "x")];
         assert_eq!(
             Outcome::Reviewed {
                 notes: notes.clone()

@@ -169,9 +169,7 @@
     if (open) {
       hideConfirm();
       closeCard();
-    } else if (sent || notes.length === 0) {
-      nitpick.dismiss();
-    } else if (confirming) {
+    } else if (sent || notes.length === 0 || confirming) {
       nitpick.dismiss();
     } else {
       confirming = true;
@@ -208,8 +206,6 @@
         if (!sent && performance.now() >= due && all().length > 0) { submit(false); }
       }, 500);
     }
-  } else {
-    err.textContent = "No terminal host found (window.agterm or window.ngterm).";
   }
   renderQueue();
   nitpick.watchSize();

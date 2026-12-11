@@ -50,7 +50,6 @@
       nitpick.dismiss();
     }
   });
-  if (!nitpick.host) { err.textContent = "No terminal host found (window.agterm or window.ngterm)."; }
   update();
   nitpick.watchSize();
 })();
