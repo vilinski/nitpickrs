@@ -175,7 +175,7 @@
   }
 
   function badgeOf(aside) {
-    const b = aside ? aside.querySelector(".badge") : null;
+    const b = aside ? aside.querySelector(".tag") : null;
     return b ? b.textContent : null;
   }
 
@@ -294,7 +294,12 @@
     // Nothing more: the card stays open and the page sends the started note itself.
   }
 
-  function outline(b) { return getComputedStyle(b).outlineStyle; }
+  // The design marks an open card with a background and a noted block with a bar at its section.
+  function hasBackground(b) { return getComputedStyle(b).backgroundColor !== "rgba(0, 0, 0, 0)"; }
+  function sectionBar(b) {
+    const sec = b.closest(".block");
+    return !!sec && getComputedStyle(sec, "::before").content !== "none";
+  }
 
   // The most that the card may be below its anchor, in CSS px. Measured in the real panel: the gap
   // is the card margin, 8-9 px, below a heading, paragraph, table or code block. For a list item it
@@ -319,7 +324,9 @@
       expect(c.bottom <= list.getBoundingClientRect().top + EPS,
         "the card of " + at + " reaches into the nested list: " + c.bottom + " > " + list.getBoundingClientRect().top);
     } else if (b.tagName === "TR") {
-      const table = b.closest("table");
+      // The table is in a wrapper that scrolls, so the card is after the wrapper.
+      const table = b.closest(".table-wrap");
+      expect(!!table, at + " has no table wrapper");
       expect(card === table.nextElementSibling, "the card of " + at + " is not directly after its table");
       top = table.getBoundingClientRect().bottom;
       where = "the bottom of the table";
@@ -337,8 +344,12 @@
     const b = block(at);
     expect(b.classList.contains("noted") === noted,
       at + (noted ? " has no class noted" : " has the class noted"));
-    expect((outline(b) === "dashed") === noted,
-      at + " has the outline " + outline(b) + (noted ? ", not dashed" : ""));
+    // The bar belongs to the section: it stays while another block of the section has a note.
+    const sec = b.closest(".block");
+    const want = !!sec && (sec.classList.contains("noted") || !!sec.querySelector(".noted"));
+    expect(!noted || want, at + " has a note but its section has none");
+    expect(sectionBar(b) === want,
+      "the section of " + at + (want ? " has no bar" : " has a bar without a note"));
   }
 
   function rowOf(text) {
@@ -364,7 +375,7 @@
       const t = BLOCKS[i];
       const b = await clickBlock(t.at);
       expect(b.classList.contains("card-here"), t.at + " has no class card-here");
-      expect(outline(b) === "solid", t.at + " has the outline " + outline(b) + " while its card is open");
+      expect(hasBackground(b), t.at + " has no background while its card is open");
       const q = $("card-quote").textContent;
       expect(t.quote !== undefined ? q === t.quote : q.startsWith(t.prefix),
         "the quote of " + t.at + " is " + q);
