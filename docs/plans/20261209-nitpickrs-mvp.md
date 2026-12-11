@@ -278,12 +278,14 @@ plan: show notes again on matching blocks.
 - **Mermaid:** a `mermaid` block shows as a normal code block until step 5.
 - **Known limit:** the queue lives only in the page. A reload of the page, for example after a theme change
   of the terminal, loses it.
-- **Live check (R-11, R-13):** the live test covers these points in agterm, and the owner checks none of them by hand:
+- **Live check (R-11, R-13, R-19):** the live test covers these points in agterm, and the owner checks none of them by hand:
   - a click on a heading, a paragraph, a list item, a table row and a code block, with the note card at that block;
   - text selection, Send, notes at the deadline, the order of Escape;
   - removing and editing a queued note, and the marker of blocks with queued notes, also on a table row;
   - earlier notes at their block, the badge "text changed" and the list of notes without a block;
   - the end after the idle time, with and without notes. The test session is in the background, so its page is hidden;
+  - typing keeps the page open for longer than the idle time, and the page ends with the started note after the idle time from the last typing (R-19).
+    A script does the typing;
   - the status `blocked` while a page is open, and the earlier status after it;
   - the panel height and the visible bottom bar, also in a long document.
 
