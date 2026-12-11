@@ -21,7 +21,7 @@ later.
   The presenter sits behind one trait so a local HTTP server or a native window can be added.
 - **Floating panel (R-4):** the page opens as a floating panel with a frame, not as a full-pane
   overlay. The presenter passes `--size-percent 60 --width 768` to `overlay open`
-  (768 = the `main` width 720 plus the body padding 2 x 24).
+  (768 = the `main` width 720 plus the body padding 2 x 24 of the `ask` page; the `review` page uses the full 768, R-16).
   After render, the page measures its content height and calls `session.overlay.resize` for its
   own panel, so the panel fits the content. agterm caps the panel at 80% of the session; longer
   content scrolls inside the panel. A failed resize is ignored: the panel keeps its current size.
@@ -253,10 +253,33 @@ plan: show notes again on matching blocks.
 - **Notes:** a click on a block or a text selection opens a note card at the block.
   Notes collect in a queue. The queue and Send are always visible at the bottom, and a queued note can be removed.
   A started note with text also goes with Send, and it goes into the queue when another block is opened.
-- **Marker (R-14):** a block with at least one note in the queue has a dashed outline until its last note is removed.
-  The block of the open card has the solid outline. Earlier notes do not set the marker.
+- **Look (R-16):** the page follows the design `docs/design/review-page.html`: its colors, fonts, spacing and structure.
+  - The page is always dark, also when the system is light, because the design has only dark colors.
+  - These parts of the design are not in the page: the badge "A", the text "Queued for next agent run", all animations and transitions,
+    `min-height: 100vh` (the panel fits the height of the page) and the sample text and script.
+  - The page is one file without external resources. It does not include `assets/page.css`; only the `ask` page uses that file.
+  - `assets/review.css`, `assets/bridge.js` and `assets/review.js` together have at most 20 000 bytes (decision of the owner: shorten the design, keep the limit).
+    If the space is too small, the rules for narrow windows go first and the hover colors second, never colors, fonts or spacing.
+  - Where the design and the behavior of the page differ, the behavior wins: "Send without notes" stays possible,
+    the note card opens directly at the block, and the queue scrolls from a fixed height.
+- **Top bar (R-16):** it shows the file name, the number of notes and the time left, for example `8:42 left`.
+  - The number of notes is the same number as on the Send button, so a started note counts.
+  - The time left runs to the nearer end: the moment at which the page sends its notes before the timeout, or the end of the idle time.
+    With the default values it starts at 4:00, and each activity sets it back to 4:00 until the timeout is nearer.
+    Without a terminal the page has no deadline and shows no time.
+- **Sections (R-16):** each top-level heading, of any level, starts a section that ends before the next top-level heading.
+  Content before the first heading is a section without a name. Sections are not nested and do not change the block addresses.
+  Each section has a button with three dots in the left margin. It opens the note card of the first block of the section, which is the heading.
+- **Code blocks (R-16):** each code block shows line numbers, also a block with one line and the metadata block.
+  The numbers come from CSS, so they are in no quote and in no note.
+  The code has one color: syntax colors and a library for them are left out for now (decision of the owner, 2026-12-11).
+- **Marker (R-14, changed by R-16):** a section with at least one queued note in it has a colored line on its left side until its last note is removed.
+  The line does not show which block of the section has the note; Edit in the queue row leads to that block.
+  The block of the open card has a light background. Earlier notes do not set the marker.
+- **Queue row (R-16):** it shows the name of the section, the quote and the note in one line, and cuts a long text.
+  A row without the quote means a note for the heading itself or for a block without text.
 - **Editing a queued note (R-14):** the note card opens at the block with the old text. Two ways lead there:
-  the Edit button in the queue row, or a click, Enter or text selection that gives the same block and the same quote
+  the Edit button (a pen) in the queue row, or a click, Enter or text selection that gives the same block and the same quote
   as the queued note. Without such a note the card opens empty.
   So a block has at most one note for the whole block; a second note needs a text selection.
   Editing changes only the text. The note keeps its place in the queue, its address and its quote.
@@ -278,7 +301,7 @@ plan: show notes again on matching blocks.
 - **Mermaid:** a `mermaid` block shows as a normal code block until step 5.
 - **Known limit:** the queue lives only in the page. A reload of the page, for example after a theme change
   of the terminal, loses it.
-- **Live check (R-11, R-13, R-19):** the live test covers these points in agterm, and the owner checks none of them by hand:
+- **Live check (R-11, R-13, R-16, R-19):** the live test covers these points in agterm, and the owner checks none of them by hand:
   - a click on a heading, a paragraph, a list item, a table row and a code block, with the note card at that block;
   - text selection, Send, notes at the deadline, the order of Escape;
   - removing and editing a queued note, and the marker of blocks with queued notes, also on a table row;
@@ -287,6 +310,8 @@ plan: show notes again on matching blocks.
   - typing keeps the page open for longer than the idle time, and the page ends with the started note after the idle time from the last typing (R-19).
     A script does the typing;
   - the status `blocked` while a page is open, and the earlier status after it;
+  - the number of notes and the time left in the top bar, the button of a section, the colored line of a section with a queued note,
+    and a quote over two code lines without line numbers (R-16);
   - the panel height and the visible bottom bar, also in a long document.
 
 ### 5. Diagram annotation
