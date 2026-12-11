@@ -1,0 +1,678 @@
+// Runs bridge.js and review.js in a small fake page and checks how the review page behaves.
+// Usage: node review_harness.js <bridge.js> <review.js>. Both run in order in one context.
+// The fake has a tree with events that bubble, a host, a clock, timers and a selection.
+// Exit code 0 when all cases pass.
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+const sources = process.argv.slice(2).map((p) => fs.readFileSync(p, "utf8"));
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+// ---- the fake tree ----
+
+// One simple selector: #id, .class, [attr] or tag.
+function matches(el, simple) {
+  if (el.nodeType !== 1) { return false; }
+  if (simple.startsWith("#")) { return el.id === simple.slice(1); }
+  if (simple.startsWith(".")) { return el.classList.contains(simple.slice(1)); }
+  if (simple.startsWith("[")) { return el.hasAttribute(simple.slice(1, -1)); }
+  return el.tagName.toLowerCase() === simple;
+}
+const simples = (sel) => sel.split(",").map((s) => s.trim());
+
+class Text {
+  constructor(data) { this.nodeType = 3; this.data = data; this.parentNode = null; }
+  get parentElement() { return this.parentNode; }
+  get textContent() { return this.data; }
+}
+
+class Element {
+  constructor(tag, doc) {
+    this.nodeType = 1;
+    this.tagName = tag.toUpperCase();
+    this.doc = doc;
+    this.parentNode = null;
+    this.childNodes = [];
+    this.attrs = {};
+    this.cls = new Set();
+    this.listeners = {};
+    this.hidden = false;
+    this.value = "";
+    this.id = "";
+    this.classList = {
+      add: (c) => this.cls.add(c),
+      remove: (c) => this.cls.delete(c),
+      contains: (c) => this.cls.has(c),
+    };
+  }
+  set className(s) { this.cls = new Set(s.split(/\s+/).filter(Boolean)); }
+  get className() { return [...this.cls].join(" "); }
+  get parentElement() { return this.parentNode; }
+  get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
+  get nextSibling() {
+    const sibs = this.parentNode.childNodes;
+    return sibs[sibs.indexOf(this) + 1] || null;
+  }
+  get textContent() { return this.childNodes.map((n) => n.textContent).join(""); }
+  set textContent(s) {
+    this.childNodes.forEach((n) => { n.parentNode = null; });
+    this.childNodes = [];
+    if (s !== "") { this.appendChild(new Text(s)); }
+  }
+  getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; }
+  setAttribute(n, v) { this.attrs[n] = String(v); if (n === "id") { this.id = String(v); } }
+  hasAttribute(n) { return n in this.attrs; }
+  addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+  focus() { this.doc.activeElement = this; }
+  insertBefore(node, ref) {
+    // As in a browser: a node inserted before itself stays where it is.
+    if (ref === node) { ref = node.nextSibling; }
+    if (node.parentNode) {
+      const old = node.parentNode.childNodes;
+      old.splice(old.indexOf(node), 1);
+    }
+    const at = ref ? this.childNodes.indexOf(ref) : this.childNodes.length;
+    assert.ok(at >= 0, "reference node is not a child");
+    this.childNodes.splice(at, 0, node);
+    node.parentNode = this;
+    return node;
+  }
+  appendChild(node) { return this.insertBefore(node, null); }
+  closest(sel) {
+    const list = simples(sel);
+    for (let n = this; n && n.nodeType === 1; n = n.parentNode) {
+      if (list.some((s) => matches(n, s))) { return n; }
+    }
+    return null;
+  }
+  // Only the form ":scope > tag, :scope > tag" is needed: direct children.
+  querySelector(sel) {
+    const list = simples(sel).map((s) => s.replace(/^:scope\s*>\s*/, ""));
+    return this.children.find((c) => list.some((s) => matches(c, s))) || null;
+  }
+}
+
+// Builds an element: attrs may hold `class`, `hidden`, `value` and any attribute.
+function make(doc, tag, attrs = {}, kids = []) {
+  const el = new Element(tag, doc);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") { el.className = v; } else if (k === "hidden") { el.hidden = v; } else { el.setAttribute(k, v); }
+  }
+  for (const kid of kids) { el.appendChild(typeof kid === "string" ? new Text(kid) : kid); }
+  return el;
+}
+
+// ---- the page ----
+
+// Loads the page. Options: `host` (false: no terminal host), `timeout` (data-timeout),
+// `mode` ("ok" or "reject": the answer of submit requests).
+function load({ host = true, timeout = 90, mode = "ok" } = {}) {
+  const doc = { activeElement: null, listeners: {}, parentNode: null };
+  const e = (tag, attrs, kids) => make(doc, tag, attrs, kids);
+  const para = (id, at, q, kids) => e("p", { id, "data-at": at, "data-q": q, tabindex: "0" }, kids);
+  const link = e("a", { id: "link", href: "https://example.com" }, ["a link"]);
+  const earlier = e("aside", { class: "earlier", id: "earlier" }, [e("span", { id: "earlier-q" }, ["old quote"])]);
+  const li2 = e("li", { id: "li2", "data-at": "h2:A/li2", "data-q": "Child item", tabindex: "0" }, ["Child item"]);
+  const nested = e("ul", { id: "nested" }, [li2]);
+  const li1 = e("li", { id: "li1", "data-at": "h2:A/li1", "data-q": "Parent item", tabindex: "0" },
+    [e("span", { id: "li1-text" }, ["Parent item"]), nested]);
+  const tr1 = e("tr", { id: "tr1", "data-at": "h2:A/tr1", "data-q": "H", tabindex: "0" }, [e("th", { id: "th" }, ["H"])]);
+  const tr2 = e("tr", { id: "tr2", "data-at": "h2:A/tr2", "data-q": "c1", tabindex: "0" }, [e("td", {}, ["c1"])]);
+  const table = e("table", { id: "table" }, [e("tbody", {}, [tr1, tr2])]);
+  const empty = e("pre", { id: "empty", "data-at": "h2:A/code1", tabindex: "0" });
+  const docEl = e("div", { id: "doc" }, [
+    para("p1", "h2:A/p1", "First paragraph.", ["First ", link, " paragraph."]),
+    para("p2", "h2:A/p2", "Second paragraph.", ["Second paragraph."]),
+    e("ul", { id: "outer" }, [li1]), table, empty, earlier,
+  ]);
+  const cardEl = e("div", { id: "card", hidden: true }, [
+    e("div", { id: "card-quote" }),
+    e("textarea", { id: "card-note" }),
+    e("button", { id: "card-add" }), e("button", { id: "card-cancel" }),
+  ]);
+  const bar = e("div", { id: "bar" }, [
+    e("ul", { id: "queue" }), e("div", { id: "confirm", hidden: true }),
+    e("button", { id: "send" }, ["Send without notes"]), e("div", { id: "err" }),
+  ]);
+  const main = e("main", { id: "review", "data-timeout": String(timeout) }, [docEl, cardEl, bar]);
+  const body = e("body", {}, [main]);
+  body.getBoundingClientRect = () => ({ height: 100 });
+  body.parentNode = doc;
+  doc.body = body;
+  const byId = (id) => {
+    const find = (n) => {
+      if (n.id === id) { return n; }
+      for (const c of n.children) { const f = find(c); if (f) { return f; } }
+      return null;
+    };
+    return find(body);
+  };
+
+  const calls = [];
+  const hostObj = {
+    request(cmd, opts) {
+      calls.push({ cmd, args: opts && opts.args });
+      if (cmd === "session.overlay.submit" && mode === "reject") { return Promise.reject(new Error("refused")); }
+      return Promise.resolve({});
+    },
+  };
+
+  // Clock, timers and selection.
+  const clock = { t: 0 };
+  const timeouts = [];
+  const intervals = [];
+  const selection = { text: "", start: null };
+  const windowListeners = {};
+  const win = {
+    addEventListener: (n, fn) => { windowListeners[n] = fn; },
+    getSelection: () => ({
+      isCollapsed: selection.text === "",
+      rangeCount: selection.text === "" ? 0 : 1,
+      toString: () => selection.text,
+      getRangeAt: () => ({ startContainer: selection.start }),
+    }),
+  };
+  if (host) { win.agterm = hostObj; }
+
+  Object.assign(doc, {
+    body,
+    getElementById: byId,
+    createElement: (tag) => new Element(tag, doc),
+    addEventListener: (type, fn) => { (doc.listeners[type] = doc.listeners[type] || []).push(fn); },
+  });
+  const ctx = vm.createContext({
+    window: win,
+    document: doc,
+    performance: { now: () => clock.t },
+    setTimeout: (fn) => { timeouts.push(fn); return timeouts.length; },
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+  });
+  for (const source of sources) { vm.runInContext(source, ctx); }
+
+  // Events bubble from the target to the document.
+  function dispatch(target, type, props = {}) {
+    const ev = { type, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...props };
+    for (let n = target; n; n = n.parentNode) {
+      for (const fn of (n.listeners || {})[type] || []) { fn(ev); }
+    }
+    return ev;
+  }
+  const submits = () => calls
+    .filter((c) => c.cmd === "session.overlay.submit")
+    .map((c) => JSON.parse(c.args.value));
+  const p = {
+    $: byId, doc, calls, submits, dispatch, intervals,
+    closes: () => calls.filter((c) => c.cmd === "session.overlay.close").length,
+    run0: () => { timeouts.splice(0).forEach((fn) => fn()); },
+    mouseup(el) { return dispatch(el, "mouseup"); },
+    click(el) { dispatch(el, "mouseup"); p.run0(); },
+    clickButton(id) { dispatch(byId(id), "click"); },
+    select(text, start) { selection.text = text; selection.start = start; },
+    clearSelection() { selection.text = ""; selection.start = null; },
+    key(key, props = {}) { return dispatch(props.target || body, "keydown", { key, ...props }); },
+    type(text) { byId("card-note").value = text; dispatch(byId("card-note"), "input"); },
+    add(el, text) { p.click(el); p.type(text); p.clickButton("card-add"); },
+    advance(ms) {
+      for (let left = ms; left > 0; left -= 500) {
+        clock.t += 500;
+        intervals.forEach((i) => i.fn());
+      }
+    },
+    queue() {
+      return byId("queue").children.map((li) => ({
+        q: (li.children.find((c) => c.classList.contains("q")) || { textContent: null }).textContent,
+        n: li.children.find((c) => c.classList.contains("n")).textContent,
+        rm: li.children.find((c) => c.tagName === "BUTTON"),
+      }));
+    },
+    text: (id) => byId(id).textContent,
+    focused: () => doc.activeElement,
+    fireWindow: (n) => windowListeners[n](),
+  };
+  return p;
+}
+
+// ---- the cases ----
+
+const cases = [];
+const test = (name, fn) => cases.push([name, fn]);
+const SUBMIT = "session.overlay.submit";
+
+test("a click on a block opens the card after it, with the data-q quote", () => {
+  const p = load();
+  p.mouseup(p.$("p1"));
+  assert.equal(p.$("card").hidden, true, "the card waits for the timer");
+  p.run0();
+  assert.equal(p.$("card").hidden, false);
+  assert.equal(p.$("p1").nextSibling, p.$("card"));
+  assert.equal(p.text("card-quote"), "First paragraph.");
+  assert.equal(p.focused(), p.$("card-note"));
+  assert.ok(p.$("p1").classList.contains("card-here"));
+});
+
+test("a click on an element inside a block finds the block", () => {
+  const p = load();
+  p.click(p.$("li1-text"));
+  assert.equal(p.text("card-quote"), "Parent item");
+});
+
+test("a list item: the card goes before its nested list, or at its end", () => {
+  const p = load();
+  p.click(p.$("li1"));
+  assert.equal(p.$("card").parentNode, p.$("li1"));
+  assert.equal(p.$("card").nextSibling, p.$("nested"));
+  p.click(p.$("li2"));
+  assert.equal(p.$("card").parentNode, p.$("li2"));
+  assert.equal(p.$("card").nextSibling, null);
+  assert.ok(!p.$("li1").classList.contains("card-here"), "the old block loses the class");
+  assert.ok(p.$("li2").classList.contains("card-here"));
+});
+
+test("a table row: the card goes after the table", () => {
+  const p = load();
+  p.click(p.$("tr2"));
+  assert.equal(p.$("table").nextSibling, p.$("card"));
+  assert.equal(p.text("card-quote"), "c1");
+  p.click(p.$("th"));
+  assert.equal(p.$("table").nextSibling, p.$("card"));
+  assert.equal(p.text("card-quote"), "H");
+});
+
+test("a selection: whitespace runs are one space, the start block counts", () => {
+  const p = load();
+  const start = p.$("p1").childNodes[0];
+  p.select("  switch \n\t DNS  and more  ", start);
+  p.click(p.$("p2"));
+  assert.equal(p.text("card-quote"), "switch DNS and more");
+  assert.equal(p.$("p1").nextSibling, p.$("card"));
+  p.type("who?");
+  p.clickButton("card-add");
+  assert.deepEqual(p.queue().map((i) => [i.q, i.n]), [["switch DNS and more", "who?"]]);
+});
+
+test("a selection that starts in an element node finds its block", () => {
+  const p = load();
+  p.select("Second", p.$("p2"));
+  p.click(p.$("p1"));
+  assert.equal(p.$("p2").nextSibling, p.$("card"));
+});
+
+test("a click clears an old selection before the timer runs", () => {
+  const p = load();
+  p.select("old selection", p.$("p1").childNodes[0]);
+  p.mouseup(p.$("p2"));
+  p.clearSelection();
+  p.run0();
+  assert.equal(p.text("card-quote"), "Second paragraph.");
+  assert.equal(p.$("p2").nextSibling, p.$("card"));
+});
+
+test("a click on a link, in the card or in an earlier note opens nothing", () => {
+  const p = load();
+  for (const el of [p.$("link"), p.$("earlier"), p.$("earlier-q"), p.$("doc")]) { p.click(el); }
+  assert.equal(p.$("card").hidden, true);
+  p.click(p.$("p1"));
+  p.type("keep");
+  p.click(p.$("card-note"));
+  p.click(p.$("card-quote"));
+  assert.equal(p.$("card").parentNode.id, "doc");
+  assert.equal(p.$("card-note").value, "keep");
+  assert.equal(p.queue().length, 0);
+});
+
+test("a selection that starts in an earlier note opens nothing", () => {
+  const p = load();
+  p.select("old", p.$("earlier-q").childNodes[0]);
+  p.click(p.$("p1"));
+  assert.equal(p.$("card").hidden, true);
+});
+
+test("Enter on a focused block opens the card, Enter elsewhere does not", () => {
+  const p = load();
+  const ev = p.key("Enter", { target: p.$("p2") });
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(p.$("p2").nextSibling, p.$("card"));
+  assert.equal(p.text("card-quote"), "Second paragraph.");
+  p.key("Enter", { target: p.$("link") });
+  p.key("Enter", { target: p.$("card-note") });
+  assert.equal(p.$("p2").nextSibling, p.$("card"));
+  assert.equal(p.queue().length, 0);
+});
+
+test("Add note queues the trimmed text, closes the card and shows quote and note", () => {
+  const p = load();
+  p.click(p.$("p1"));
+  p.type("  who owns this?  ");
+  p.clickButton("card-add");
+  assert.equal(p.$("card").hidden, true);
+  assert.ok(!p.$("p1").classList.contains("card-here"));
+  assert.deepEqual(p.queue().map((i) => [i.q, i.n]), [["First paragraph.", "who owns this?"]]);
+  assert.match(p.queue()[0].rm.getAttribute("aria-label"), /^Remove note 1$/);
+});
+
+test("a blank text adds nothing", () => {
+  const p = load();
+  p.click(p.$("p1"));
+  p.type("   \n ");
+  p.clickButton("card-add");
+  assert.equal(p.queue().length, 0);
+  assert.equal(p.$("card").hidden, false, "the card stays open");
+  assert.equal(p.text("send"), "Send without notes");
+});
+
+test("the queue text is set with textContent: markup stays text", () => {
+  const p = load();
+  p.add(p.$("p1"), "<img src=x onerror=alert(1)>");
+  const li = p.$("queue").children[0];
+  assert.equal(li.children.length, 3);
+  assert.equal(p.queue()[0].n, "<img src=x onerror=alert(1)>");
+  assert.equal(li.children.filter((c) => c.tagName === "IMG").length, 0);
+});
+
+test("a block without text gives a note without a quote", () => {
+  const p = load();
+  p.add(p.$("empty"), "what is here?");
+  assert.equal(p.queue()[0].q, null);
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes, [{ at: "h2:A/code1", note: "what is here?" }]);
+  assert.deepEqual(Object.keys(p.submits()[0].notes[0]), ["at", "note"]);
+});
+
+test("a queued note can be removed, the others stay", () => {
+  const p = load();
+  p.add(p.$("p1"), "one");
+  p.add(p.$("p2"), "two");
+  p.add(p.$("li2"), "three");
+  assert.equal(p.text("send"), "Send 3 notes");
+  p.queue()[1].rm.listeners.click[0]();
+  assert.deepEqual(p.queue().map((i) => i.n), ["one", "three"]);
+  assert.equal(p.text("send"), "Send 2 notes");
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes.map((n) => n.note), ["one", "three"]);
+});
+
+test("another block with a started text queues that text first", () => {
+  const p = load();
+  p.click(p.$("p1"));
+  p.type("first");
+  p.click(p.$("p2"));
+  assert.deepEqual(p.queue().map((i) => [i.q, i.n]), [["First paragraph.", "first"]]);
+  assert.equal(p.$("card-note").value, "");
+  assert.equal(p.$("p2").nextSibling, p.$("card"));
+  p.click(p.$("li2"));
+  assert.equal(p.queue().length, 1, "a card without text queues nothing");
+});
+
+test("Cancel drops the started text", () => {
+  const p = load();
+  p.click(p.$("p1"));
+  p.type("dropped");
+  p.clickButton("card-cancel");
+  assert.equal(p.$("card").hidden, true);
+  assert.equal(p.queue().length, 0);
+  p.click(p.$("p2"));
+  assert.equal(p.$("card-note").value, "");
+  assert.equal(p.text("send"), "Send without notes");
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{ done: true, notes: [] }]);
+});
+
+test("Send without notes submits an empty list, with the fixed argument shape", () => {
+  const p = load();
+  assert.equal(p.text("send"), "Send without notes");
+  p.clickButton("send");
+  const call = p.calls.find((c) => c.cmd === SUBMIT);
+  assert.deepEqual(Object.keys(call.args), ["value"]);
+  assert.equal(typeof call.args.value, "string");
+  assert.equal(call.args.value, '{"done":true,"notes":[]}');
+});
+
+test("Send submits the queue, and a started text goes with it", () => {
+  const p = load();
+  p.add(p.$("p1"), "one");
+  p.click(p.$("li1"));
+  p.type("started");
+  assert.equal(p.text("send"), "Send 2 notes");
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{
+    done: true,
+    notes: [
+      { at: "h2:A/p1", quote: "First paragraph.", note: "one" },
+      { at: "h2:A/li1", quote: "Parent item", note: "started" },
+    ],
+  }]);
+});
+
+test("a started text with only blanks does not count", () => {
+  const p = load();
+  p.click(p.$("p1"));
+  p.type("   ");
+  assert.equal(p.text("send"), "Send without notes");
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{ done: true, notes: [] }]);
+});
+
+test("a second Send does not submit again", () => {
+  const p = load();
+  p.clickButton("send");
+  p.clickButton("send");
+  p.key("Enter", { ctrlKey: true });
+  assert.equal(p.submits().length, 1);
+});
+
+test("a failed Send shows the error and can be repeated", async () => {
+  const p = load({ mode: "reject" });
+  p.add(p.$("p1"), "one");
+  p.clickButton("send");
+  p.clickButton("send");
+  assert.equal(p.submits().length, 1, "no second submit while the first runs");
+  await flush();
+  assert.match(p.text("err"), /^Send failed: Error: refused/);
+  p.clickButton("send");
+  assert.equal(p.submits().length, 2);
+  assert.deepEqual(p.submits()[1], p.submits()[0]);
+});
+
+test("Send without a terminal host shows the error and can be repeated", () => {
+  const p = load({ host: false });
+  assert.match(p.text("err"), /No terminal host found/);
+  p.clickButton("send");
+  assert.match(p.text("err"), /^No terminal host found .* Cannot send the notes\.$/);
+  p.clickButton("send");
+  assert.equal(p.calls.length, 0);
+});
+
+test("Ctrl+Enter and Cmd+Enter: add the note when the card is open, otherwise send", () => {
+  for (const mod of ["ctrlKey", "metaKey"]) {
+    const p = load();
+    p.click(p.$("p1"));
+    p.type("one");
+    const ev = p.key("Enter", { [mod]: true, target: p.$("card-note") });
+    assert.equal(ev.defaultPrevented, true);
+    assert.equal(p.$("card").hidden, true);
+    assert.deepEqual(p.queue().map((i) => i.n), ["one"]);
+    assert.equal(p.submits().length, 0);
+    p.key("Enter", { [mod]: true });
+    assert.deepEqual(p.submits(), [{ done: true, notes: [{ at: "h2:A/p1", quote: "First paragraph.", note: "one" }] }]);
+  }
+});
+
+test("the deadline with a queue: done is false, once", () => {
+  const p = load({ timeout: 90 });
+  p.add(p.$("p1"), "one");
+  p.advance(87500);
+  assert.equal(p.submits().length, 0, "not due at 87.5 s");
+  p.advance(500);
+  assert.deepEqual(p.submits(), [{ done: false, notes: [{ at: "h2:A/p1", quote: "First paragraph.", note: "one" }] }]);
+  p.advance(10000);
+  assert.equal(p.submits().length, 1);
+});
+
+test("the deadline with only a started text sends it", () => {
+  const p = load({ timeout: 30 });
+  p.click(p.$("p2"));
+  p.type("typing");
+  p.advance(28000);
+  assert.deepEqual(p.submits(), [{ done: false, notes: [{ at: "h2:A/p2", quote: "Second paragraph.", note: "typing" }] }]);
+});
+
+test("the deadline without notes sends nothing, and keeps checking", () => {
+  const p = load({ timeout: 30 });
+  p.click(p.$("p2"));
+  p.type("  ");
+  p.advance(40000);
+  assert.equal(p.submits().length, 0);
+  p.type("late");
+  p.advance(500);
+  assert.equal(p.submits().length, 1);
+  assert.equal(p.submits()[0].done, false);
+});
+
+test("the deadline after Send sends nothing more", () => {
+  const p = load({ timeout: 30 });
+  p.add(p.$("p1"), "one");
+  p.clickButton("send");
+  p.advance(40000);
+  assert.deepEqual(p.submits().map((s) => s.done), [true]);
+});
+
+test("the deadline after a failed Send tries again", async () => {
+  const p = load({ timeout: 30, mode: "reject" });
+  p.add(p.$("p1"), "one");
+  p.clickButton("send");
+  await flush();
+  p.advance(28000);
+  assert.deepEqual(p.submits().map((s) => s.done), [true, false]);
+});
+
+test("the deadline for a short timeout is at half of the time, or 2 s before", () => {
+  for (const [timeout, due] of [[3, 1500], [2, 1000], [4, 2000], [5, 3000], [10, 8000]]) {
+    const p = load({ timeout });
+    p.add(p.$("p1"), "one");
+    p.advance(due - 500);
+    assert.equal(p.submits().length, 0, `timeout ${timeout}: not due at ${due - 500} ms`);
+    p.advance(500);
+    assert.equal(p.submits().length, 1, `timeout ${timeout}: due at ${due} ms`);
+  }
+});
+
+test("without a host there is no deadline", () => {
+  const p = load({ host: false, timeout: 3 });
+  assert.equal(p.intervals.length, 0);
+  p.add(p.$("p1"), "one");
+  p.advance(10000);
+  assert.equal(p.calls.length, 0);
+});
+
+test("the page checks the deadline every 500 ms", () => {
+  const p = load();
+  assert.deepEqual(p.intervals.map((i) => i.ms), [500]);
+});
+
+test("Escape closes an open card and drops its text, without closing the page", () => {
+  const p = load();
+  p.add(p.$("p1"), "queued");
+  p.click(p.$("p2"));
+  p.type("dropped");
+  const ev = p.key("Escape", { target: p.$("card-note") });
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(p.$("card").hidden, true);
+  assert.equal(p.closes(), 0);
+  assert.equal(p.$("confirm").hidden, true);
+  assert.deepEqual(p.queue().map((i) => i.n), ["queued"]);
+  assert.equal(p.text("send"), "Send 1 note");
+});
+
+test("Escape with an empty queue closes the page", () => {
+  const p = load();
+  p.key("Escape");
+  assert.equal(p.closes(), 1);
+  assert.equal(p.$("confirm").hidden, true);
+  const close = p.calls.find((c) => c.cmd === "session.overlay.close");
+  assert.equal(JSON.stringify(close.args), "{}");
+});
+
+test("Escape with notes asks first, the second Escape closes", () => {
+  const p = load();
+  p.add(p.$("p1"), "one");
+  p.add(p.$("p2"), "two");
+  p.key("Escape");
+  assert.equal(p.closes(), 0);
+  assert.equal(p.$("confirm").hidden, false);
+  assert.equal(p.text("confirm"), "2 notes not sent. Press Escape again to close without sending");
+  p.key("Escape");
+  assert.equal(p.closes(), 1);
+});
+
+test("another action hides the question again", () => {
+  const actions = [
+    (p) => p.add(p.$("p2"), "two"),
+    (p) => p.click(p.$("p2")),
+    (p) => p.queue()[0].rm.listeners.click[0](),
+    (p) => p.key("Enter", { target: p.$("p2") }),
+  ];
+  for (const [i, act] of actions.entries()) {
+    const p = load();
+    p.add(p.$("p1"), "one");
+    p.key("Escape");
+    assert.equal(p.$("confirm").hidden, false);
+    act(p);
+    assert.equal(p.$("confirm").hidden, true, `action ${i}`);
+    assert.equal(p.closes(), 0, `action ${i}`);
+  }
+});
+
+test("after another action the first Escape asks again", () => {
+  const p = load();
+  p.add(p.$("p1"), "one");
+  p.key("Escape");
+  p.click(p.$("p2"));
+  p.key("Escape");
+  p.key("Escape");
+  assert.equal(p.closes(), 0);
+  assert.equal(p.$("confirm").hidden, false);
+  assert.match(p.text("confirm"), /^1 note not sent\./);
+  p.key("Escape");
+  assert.equal(p.closes(), 1);
+});
+
+test("Escape while an input method composes text does nothing", () => {
+  const p = load();
+  p.add(p.$("p1"), "one");
+  const ev = p.key("Escape", { isComposing: true });
+  assert.equal(ev.defaultPrevented, false);
+  assert.equal(p.$("confirm").hidden, true);
+  p.click(p.$("p2"));
+  p.key("Escape", { isComposing: true });
+  assert.equal(p.$("card").hidden, false);
+  assert.equal(p.closes(), 0);
+});
+
+test("Escape after Send closes at once", () => {
+  const p = load();
+  p.add(p.$("p1"), "one");
+  p.clickButton("send");
+  p.key("Escape");
+  assert.equal(p.closes(), 1);
+});
+
+test("the page fits the panel (watchSize runs)", () => {
+  const p = load();
+  assert.ok(p.calls.some((c) => c.cmd === "tree"));
+});
+
+(async () => {
+  let failed = 0;
+  for (const [name, fn] of cases) {
+    try {
+      await fn();
+    } catch (e) {
+      failed += 1;
+      console.error(`FAIL ${name}: ${e.message}`);
+    }
+  }
+  console.error(`${cases.length - failed}/${cases.length} cases passed`);
+  process.exit(failed === 0 ? 0 : 1);
+})();

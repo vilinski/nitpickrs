@@ -8,6 +8,7 @@
 //! the terminal presenter (see [`presenter`]) and the ask flow (see [`flow`]).
 //! The markdown renderer for the plan review gives each block an address (see [`markdown`]).
 //! The notes of an earlier review run find their blocks in the new document (see [`earlier`]).
+//! The review page shows the document, the earlier notes and the queue of new notes (see [`review`]).
 
 pub mod answer;
 pub mod earlier;
@@ -16,3 +17,4 @@ pub mod markdown;
 pub mod page;
 pub mod presenter;
 pub mod question;
+pub mod review;
