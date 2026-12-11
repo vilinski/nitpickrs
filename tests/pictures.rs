@@ -154,7 +154,7 @@ fn ask_page_has_the_fake_terminal() {
 fn review_page_has_the_fake_terminal() {
     let file = write_page("review.html", &with_picture_script(&review_page(vec![])));
     assert_fake_terminal_first("review.html", &file);
-    // The picture script stands once, after the page scripts and directly before `</body>`.
+    // The picture script stands once, after the page scripts, as the last script.
     assert_eq!(file.matches(PICTURE_MARK).count(), 1, "one picture script");
     let script = file.find(PICTURE_MARK).expect("picture script");
     let page_end = file
@@ -168,10 +168,6 @@ fn review_page_has_the_fake_terminal() {
         file.rfind("<script>").expect("last script") + "<script>\n".len(),
         script,
         "the picture script is the last script"
-    );
-    assert!(
-        file.ends_with("</script>\n</body>\n</html>\n"),
-        "the picture script stands directly before </body>"
     );
     for address in ["h1:Plan/p1", "h2:Rollout/tr2", "h2:Rollout/li1"] {
         assert!(

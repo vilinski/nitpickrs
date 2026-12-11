@@ -224,16 +224,25 @@ impl Live {
         );
     }
 
+    /// Checks that a session belongs to this guard.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the session is foreign.
+    fn own(&self, session: &str) {
+        assert!(
+            self.sessions.iter().any(|s| s == session),
+            "foreign session"
+        );
+    }
+
     /// The pane id of the left pane of a session of this guard.
     ///
     /// # Panics
     ///
     /// Panics when the session is foreign, or its tree entry has no left pane with a `paneID`.
     fn pane_id(&self, session: &str) -> String {
-        assert!(
-            self.sessions.iter().any(|s| s == session),
-            "foreign session"
-        );
+        self.own(session);
         let entry = self
             .session(session)
             .unwrap_or_else(|| panic!("session {session} is not in the tree of agterm"));
@@ -387,10 +396,7 @@ impl Live {
     ///
     /// Panics when the session does not belong to this guard or agterm refuses the command.
     pub fn close_overlay(&self, session: &str) {
-        assert!(
-            self.sessions.iter().any(|s| s == session),
-            "foreign session"
-        );
+        self.own(session);
         ctl(
             &self.real,
             &["session", "overlay", "close", "--target", session],
@@ -404,10 +410,7 @@ impl Live {
     ///
     /// Panics when the session does not belong to this guard or agterm refuses the command.
     pub fn set_status(&self, session: &str, state: &str) {
-        assert!(
-            self.sessions.iter().any(|s| s == session),
-            "foreign session"
-        );
+        self.own(session);
         ctl(
             &self.real,
             &["session", "status", state, "--target", session],
