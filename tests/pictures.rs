@@ -16,6 +16,8 @@ use nitpickrs::review;
 
 /// The page does not send its notes by itself while somebody looks at the picture.
 const TIMEOUT_SECS: u64 = 3600;
+/// Same as the timeout: the page does not send its notes after idle time either.
+const IDLE_SECS: u64 = 3600;
 
 /// A marker that stands only in the fake terminal.
 const MARK: &str = "window.agterm = { request:";
@@ -81,7 +83,7 @@ fn note(at: &str, quote: Option<&str>, text: &str) -> Note {
 fn review_page(notes: Vec<Note>) -> String {
     let doc = markdown::render(&fixture("review.md"));
     let placed = place(&doc, notes);
-    review::render("Plan", &doc, &placed, TIMEOUT_SECS)
+    review::render("Plan", &doc, &placed, TIMEOUT_SECS, IDLE_SECS)
 }
 
 #[test]
