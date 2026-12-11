@@ -24,9 +24,9 @@ pub struct Terminal {
     pub enabled_var: &'static str,
     /// The variable with the id of the current session.
     pub session_var: &'static str,
-    /// The variable with the id of the current pane.
-    /// Not checked for ngterm: neither `NGTERM_PANE_ID` nor the status command of ngterm.
-    pub pane_var: &'static str,
+    /// The variable with the id of the current pane, when the terminal is known to set one.
+    /// `None` for ngterm: its pane variable and its status command are not checked.
+    pub pane_var: Option<&'static str>,
 }
 
 /// The known terminals, in the order of detection.
@@ -36,14 +36,14 @@ pub const TERMINALS: [Terminal; 2] = [
         command: "agtermctl",
         enabled_var: "AGTERM_ENABLED",
         session_var: "AGTERM_SESSION_ID",
-        pane_var: "AGTERM_PANE_ID",
+        pane_var: Some("AGTERM_PANE_ID"),
     },
     Terminal {
         name: "ngterm",
         command: "ngtermctl",
         enabled_var: "NGTERM_ENABLED",
         session_var: "NGTERM_SESSION_ID",
-        pane_var: "NGTERM_PANE_ID",
+        pane_var: None,
     },
 ];
 
@@ -420,9 +420,13 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
     }
 
     fn signal_waiting(&mut self) {
-        // NGTERM_PANE_ID and the status command of ngterm are not checked: ngterm gets the same
-        // command through the name table.
-        self.restore_status = Some(self.status_to_restore());
+        // The status command of ngterm is not checked: ngterm gets the same command through
+        // the name table, but no pane id.
+        let restore = self.read_tree().map_or_else(
+            || tree::STATUS_UNKNOWN.to_string(),
+            |t| t.status_to_restore(&self.session),
+        );
+        self.restore_status = Some(restore);
         self.set_status("blocked");
     }
 

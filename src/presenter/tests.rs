@@ -18,26 +18,16 @@ fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
 fn table_values() {
     let a = &TERMINALS[0];
     assert_eq!(
-        [a.name, a.command, a.enabled_var, a.session_var, a.pane_var],
-        [
-            "agterm",
-            "agtermctl",
-            "AGTERM_ENABLED",
-            "AGTERM_SESSION_ID",
-            "AGTERM_PANE_ID"
-        ]
+        [a.name, a.command, a.enabled_var, a.session_var],
+        ["agterm", "agtermctl", "AGTERM_ENABLED", "AGTERM_SESSION_ID"]
     );
+    assert_eq!(a.pane_var, Some("AGTERM_PANE_ID"));
     let n = &TERMINALS[1];
     assert_eq!(
-        [n.name, n.command, n.enabled_var, n.session_var, n.pane_var],
-        [
-            "ngterm",
-            "ngtermctl",
-            "NGTERM_ENABLED",
-            "NGTERM_SESSION_ID",
-            "NGTERM_PANE_ID"
-        ]
+        [n.name, n.command, n.enabled_var, n.session_var],
+        ["ngterm", "ngtermctl", "NGTERM_ENABLED", "NGTERM_SESSION_ID"]
     );
+    assert_eq!(n.pane_var, None);
 }
 
 #[test]

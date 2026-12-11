@@ -158,3 +158,56 @@ fn a_second_clear_runs_nothing() {
     p.clear_waiting();
     assert_eq!(f.calls.borrow().len(), 3);
 }
+
+/// The replies of the runner for a flow that ends with a dismissal:
+/// open, tree, status `blocked`, poll, status restore.
+/// With `status_fails`, the tree command and both status commands fail.
+fn dismissed_queue(status_fails: bool) -> Vec<io::Result<RunOutput>> {
+    let status = || if status_fails { fail("boom") } else { ok("") };
+    let tree = if status_fails {
+        fail("boom")
+    } else {
+        ok(&tree_with_status(Some("active")))
+    };
+    vec![
+        ok(open_reply("p1")),
+        tree,
+        status(),
+        exit_with(outcome_reply("dismissed", None)),
+        status(),
+    ]
+}
+
+/// The outcome and the exit code of `ask` and of `review` over a real presenter.
+fn flow_results(status_fails: bool) -> Vec<(crate::answer::Outcome, u8)> {
+    use crate::flow::{ask, review};
+    use std::time::Duration;
+
+    let long = Duration::from_secs(60);
+    let root = Root::new("flowask");
+    let f = FakeRunner::new(dismissed_queue(status_fails));
+    let asked = ask(&mut presenter(&f, &root), "<html>", long, Duration::ZERO).unwrap();
+    assert_eq!(f.calls.borrow().len(), 5);
+
+    let root = Root::new("flowreview");
+    let f = FakeRunner::new(dismissed_queue(status_fails));
+    let reviewed = review(&mut presenter(&f, &root), "<html>", long, Duration::ZERO).unwrap();
+    assert_eq!(f.calls.borrow().len(), 5);
+
+    [asked, reviewed]
+        .into_iter()
+        .map(|o| {
+            let code = o.exit_code();
+            (o, code)
+        })
+        .collect()
+}
+
+#[test]
+fn a_failed_status_command_changes_neither_the_result_nor_the_exit_code() {
+    let working = flow_results(false);
+    let failing = flow_results(true);
+    assert_eq!(working, failing);
+    assert_eq!(failing[0], (crate::answer::Outcome::Dismissed, 2));
+    assert_eq!(failing[1], (crate::answer::Outcome::Dismissed, 2));
+}

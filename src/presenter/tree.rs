@@ -37,7 +37,7 @@ struct TreeOverlay {
 }
 
 /// The status of a session that is not in the tree, or of an unreadable tree.
-const STATUS_UNKNOWN: &str = "active";
+pub(super) const STATUS_UNKNOWN: &str = "active";
 /// The status of a session in the tree without a `status` field.
 const STATUS_IDLE: &str = "idle";
 
@@ -76,13 +76,5 @@ impl<R: Runner> TerminalPresenter<R> {
             .ok()
             .and_then(|r| r.result)
             .map(|r| r.tree)
-    }
-
-    /// The status to set when the page is done. `active` when the tree cannot be read.
-    pub(super) fn status_to_restore(&self) -> String {
-        self.read_tree().map_or_else(
-            || STATUS_UNKNOWN.to_string(),
-            |t| t.status_to_restore(&self.session),
-        )
     }
 }
