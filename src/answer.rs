@@ -51,7 +51,8 @@ pub struct Note {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Review {
-    /// True when the human pressed Send, false when the page sent its notes before the deadline.
+    /// True when the human pressed Send, false when the page sent its notes itself:
+    /// shortly before the deadline, or after the idle time (then the list can be empty).
     done: bool,
     notes: Vec<Note>,
 }
@@ -107,7 +108,7 @@ pub enum Outcome {
     ///
     /// For `ask` the list is always empty and is left out of the JSON.
     Timeout {
-        /// The notes that the review page sent before the deadline.
+        /// The notes that the review page sent itself, before the deadline or after the idle time.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         notes: Vec<Note>,
     },

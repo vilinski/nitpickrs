@@ -49,7 +49,7 @@ fn note(at: &str, quote: Option<&str>, text: &str) -> Note {
 fn page(notes: Vec<Note>) -> String {
     let doc = markdown::render(SRC);
     let placed = place(&doc, notes);
-    render("Plan", &doc, &placed, 90)
+    render("Plan", &doc, &placed, 90, 240)
 }
 
 fn aside(quote: &str, text: &str) -> String {
@@ -62,7 +62,7 @@ fn aside(quote: &str, text: &str) -> String {
 fn page_has_the_card_the_queue_and_the_send_button() {
     let html = page(vec![]);
     assert!(html.starts_with("<!DOCTYPE html>"));
-    assert!(html.contains("<main id=\"review\" data-timeout=\"90\">"));
+    assert!(html.contains("<main id=\"review\" data-timeout=\"90\" data-idle=\"240\">"));
     assert!(html.contains("<div id=\"doc\">"));
     assert!(html.contains("<div id=\"card\" hidden>"));
     assert!(html.contains("<div id=\"card-quote\"></div>"));
@@ -86,10 +86,10 @@ fn page_has_the_card_the_queue_and_the_send_button() {
 }
 
 #[test]
-fn data_timeout_is_the_timeout() {
+fn data_timeout_and_data_idle_are_the_times() {
     let doc = markdown::render(SRC);
-    let html = render("Plan", &doc, &[], 7);
-    assert!(html.contains("<main id=\"review\" data-timeout=\"7\">"));
+    let html = render("Plan", &doc, &[], 7, 3);
+    assert!(html.contains("<main id=\"review\" data-timeout=\"7\" data-idle=\"3\">"));
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn title_and_notes_are_escaped() {
         block: None,
         changed: false,
     });
-    let html = render("<script>alert(1)</script>", &doc, &placed, 90);
+    let html = render("<script>alert(1)</script>", &doc, &placed, 90, 240);
     assert!(html.contains("<title>&lt;script&gt;alert(1)&lt;/script&gt;</title>"));
     assert!(!html.contains("<img"));
     assert!(!html.contains("<script>alert"));
@@ -203,7 +203,7 @@ fn a_note_with_an_unknown_block_index_goes_to_the_list() {
         block: Some(3),
         changed: false,
     }];
-    let html = render("T", &doc, &placed, 5);
+    let html = render("T", &doc, &placed, 5, 3);
     assert!(html.contains("Earlier notes without a matching block"));
 }
 

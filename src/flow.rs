@@ -49,6 +49,9 @@ pub fn ask(
 
 /// Opens the review page and waits for the notes of the human.
 ///
+/// `timeout` is the time for the whole command. The page closes 5 seconds before it
+/// (see [`close_after`]), so the command ends before the shell limit of the caller.
+///
 /// # Errors
 ///
 /// Returns [`FlowError`] when the page cannot be opened or read, or when its value is invalid.
@@ -58,7 +61,13 @@ pub fn review(
     timeout: Duration,
     interval: Duration,
 ) -> Result<Outcome, FlowError> {
-    open_and_wait(p, html, timeout, interval, parse_review)
+    open_and_wait(p, html, close_after(timeout), interval, parse_review)
+}
+
+/// The time after which `review` closes the page: 5 seconds before `timeout`,
+/// or a quarter of `timeout` earlier when that is less.
+fn close_after(timeout: Duration) -> Duration {
+    timeout.saturating_sub(Duration::from_secs(5).min(timeout / 4))
 }
 
 /// Parses the value of an `ask` page.
@@ -382,6 +391,16 @@ mod tests {
         assert!(matches!(e, FlowError::Answer(_)));
         assert_eq!(overlay_closes(&f), 1);
         assert_eq!(closes(&f), 1);
+    }
+
+    #[test]
+    fn close_after_is_5_seconds_before_the_timeout_or_a_quarter_less() {
+        let secs = Duration::from_secs;
+        assert_eq!(close_after(secs(600)), secs(595));
+        assert_eq!(close_after(secs(20)), secs(15));
+        assert_eq!(close_after(secs(8)), secs(6));
+        assert_eq!(close_after(NONE), NONE);
+        assert_eq!(close_after(secs(u64::MAX)), secs(u64::MAX - 5));
     }
 
     #[test]

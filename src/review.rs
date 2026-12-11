@@ -73,11 +73,19 @@ fn body(doc: &Document, earlier: &[Placed]) -> String {
 /// Renders the page of one review run.
 ///
 /// `earlier` holds the notes of an earlier run, placed in `doc` (see [`crate::earlier::place`]).
-/// `timeout_secs` goes to the page as `data-timeout`: the page sends its notes itself shortly
-/// before the deadline.
+/// `timeout_secs` goes to the page as `data-timeout`: the page sends its notes itself 10 seconds
+/// before the deadline. `idle_secs` goes to the page as `data-idle`: after that time without
+/// activity the page sends its notes, also an empty list.
 #[must_use]
-pub fn render(title: &str, doc: &Document, earlier: &[Placed], timeout_secs: u64) -> String {
-    let mut main = format!("<main id=\"review\" data-timeout=\"{timeout_secs}\">\n");
+pub fn render(
+    title: &str,
+    doc: &Document,
+    earlier: &[Placed],
+    timeout_secs: u64,
+    idle_secs: u64,
+) -> String {
+    let mut main =
+        format!("<main id=\"review\" data-timeout=\"{timeout_secs}\" data-idle=\"{idle_secs}\">\n");
     orphans(&mut main, doc, earlier);
     let _ = writeln!(main, "<div id=\"doc\">{}</div>", body(doc, earlier));
     main.push_str(concat!(

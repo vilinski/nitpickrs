@@ -38,11 +38,16 @@ enum Cmd {
     Review {
         /// The markdown file
         file: PathBuf,
-        /// Seconds to wait for the notes; then the page closes and the result is `timeout`
-        /// with the notes so far. A long plan needs a larger value that stays below the
-        /// limit of the shell call of the caller
-        #[arg(long, default_value_t = 90)]
+        /// Seconds for the whole command. The page sends the notes shortly before the end,
+        /// and the result is `timeout` with the notes so far. The caller must set the limit
+        /// of its own shell call to at least this value (Claude Code: 10 minutes for the
+        /// default)
+        #[arg(long, default_value_t = 600)]
         timeout: u64,
+        /// Seconds without typing, clicking, selecting or scrolling until the page sends
+        /// its notes and closes; the result is `timeout`
+        #[arg(long, default_value_t = 240, value_parser = clap::value_parser!(u64).range(1..))]
+        idle: u64,
         /// The JSON output of an earlier `review` run; its notes are shown read-only
         /// and are not in the new output
         #[arg(long)]
@@ -110,6 +115,7 @@ fn run(cmd: Cmd) -> Result<Outcome, Failure> {
         Cmd::Review {
             file,
             timeout,
+            idle,
             notes,
         } => {
             let src = read_input(&file)?;
@@ -124,7 +130,7 @@ fn run(cmd: Cmd) -> Result<Outcome, Failure> {
             let title = file
                 .file_name()
                 .map_or_else(|| file.to_string_lossy(), |n| n.to_string_lossy());
-            let html = review::render(&title, &doc, &placed, timeout);
+            let html = review::render(&title, &doc, &placed, timeout, idle);
             Ok(flow::review(
                 &mut p,
                 &html,

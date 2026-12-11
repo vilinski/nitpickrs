@@ -238,13 +238,22 @@
     }
   });
 
-  // The page cannot send after the terminal closes it, so it sends its notes before the deadline.
+  // The page cannot send after the terminal closes it, so it sends its notes itself:
+  // shortly before the deadline (only with notes), and after the idle time (also without notes).
   if (nitpick.host) {
     const t = parseFloat(main.getAttribute("data-timeout"));
-    if (t > 0) {
-      const due = Math.max(t - 2, t / 2) * 1000;
+    const idle = parseFloat(main.getAttribute("data-idle"));
+    const due = t > 0 ? (t - Math.min(10, t / 2)) * 1000 : Infinity;
+    const limit = idle > 0 ? idle * 1000 : Infinity;
+    let last = performance.now();
+    // A scroll of an inner element does not bubble, so the listeners capture.
+    ["keydown", "input", "mousedown", "selectionchange", "scroll", "wheel"].forEach(function (type) {
+      document.addEventListener(type, function () { last = performance.now(); }, { capture: true, passive: true });
+    });
+    if (due < Infinity || limit < Infinity) {
       setInterval(function () {
-        if (!sent && performance.now() >= due && all().length > 0) { submit(false); }
+        const now = performance.now();
+        if (now - last >= limit || (now >= due && all().length > 0)) { submit(false); }
       }, 500);
     }
   }

@@ -109,8 +109,8 @@ function make(doc, tag, attrs = {}, kids = []) {
 // ---- the page ----
 
 // Loads the page. Options: `host` (false: no terminal host), `timeout` (data-timeout),
-// `mode` ("ok" or "reject": the answer of submit requests).
-function load({ host = true, timeout = 90, mode = "ok" } = {}) {
+// `idle` (data-idle; null leaves the attribute out), `mode` ("ok" or "reject": the answer of submit requests).
+function load({ host = true, timeout = 90, idle = 240, mode = "ok" } = {}) {
   const doc = { activeElement: null, listeners: {}, parentNode: null };
   const e = (tag, attrs, kids) => make(doc, tag, attrs, kids);
   const para = (id, at, q, kids) => e("p", { id, "data-at": at, "data-q": q, tabindex: "0" }, kids);
@@ -138,7 +138,9 @@ function load({ host = true, timeout = 90, mode = "ok" } = {}) {
     e("ul", { id: "queue" }), e("div", { id: "confirm", hidden: true }),
     e("button", { id: "send" }, ["Send without notes"]), e("div", { id: "err" }),
   ]);
-  const main = e("main", { id: "review", "data-timeout": String(timeout) }, [docEl, cardEl, bar]);
+  const mainAttrs = { id: "review", "data-timeout": String(timeout) };
+  if (idle !== null) { mainAttrs["data-idle"] = String(idle); }
+  const main = e("main", mainAttrs, [docEl, cardEl, bar]);
   const body = e("body", {}, [main]);
   body.getBoundingClientRect = () => ({ height: 100 });
   body.parentNode = doc;
@@ -182,7 +184,11 @@ function load({ host = true, timeout = 90, mode = "ok" } = {}) {
     body,
     getElementById: byId,
     createElement: (tag) => new Element(tag, doc),
-    addEventListener: (type, fn) => { (doc.listeners[type] = doc.listeners[type] || []).push(fn); },
+    listenerOptions: [],
+    addEventListener: (type, fn, options) => {
+      (doc.listeners[type] = doc.listeners[type] || []).push(fn);
+      doc.listenerOptions.push({ type, options });
+    },
   });
   const ctx = vm.createContext({
     window: win,
@@ -505,8 +511,8 @@ test("Ctrl+Enter and Cmd+Enter: add the note when the card is open, otherwise se
 test("the deadline with a queue: done is false, once", () => {
   const p = load({ timeout: 90 });
   p.add(p.$("p1"), "one");
-  p.advance(87500);
-  assert.equal(p.submits().length, 0, "not due at 87.5 s");
+  p.advance(79500);
+  assert.equal(p.submits().length, 0, "not due at 79.5 s");
   p.advance(500);
   assert.deepEqual(p.submits(), [{ done: false, notes: [{ at: "h2:A/p1", quote: "First paragraph.", note: "one" }] }]);
   p.advance(10000);
@@ -517,7 +523,7 @@ test("the deadline with only a started text sends it", () => {
   const p = load({ timeout: 30 });
   p.click(p.$("p2"));
   p.type("typing");
-  p.advance(28000);
+  p.advance(20000);
   assert.deepEqual(p.submits(), [{ done: false, notes: [{ at: "h2:A/p2", quote: "Second paragraph.", note: "typing" }] }]);
 });
 
@@ -546,12 +552,12 @@ test("the deadline after a failed Send tries again", async () => {
   p.add(p.$("p1"), "one");
   p.clickButton("send");
   await flush();
-  p.advance(28000);
+  p.advance(20000);
   assert.deepEqual(p.submits().map((s) => s.done), [true, false]);
 });
 
-test("the deadline for a short timeout is at half of the time, or 2 s before", () => {
-  for (const [timeout, due] of [[3, 1500], [2, 1000], [4, 2000], [5, 3000], [10, 8000]]) {
+test("the deadline for a short timeout is at half of the time, or 10 s before", () => {
+  for (const [timeout, due] of [[2, 1000], [3, 1500], [4, 2000], [10, 5000], [20, 10000], [30, 20000]]) {
     const p = load({ timeout });
     p.add(p.$("p1"), "one");
     p.advance(due - 500);
@@ -572,6 +578,127 @@ test("without a host there is no deadline", () => {
 test("the page checks the deadline every 500 ms", () => {
   const p = load();
   assert.deepEqual(p.intervals.map((i) => i.ms), [500]);
+});
+
+// ---- idle ----
+
+const ACTIVITY = ["keydown", "input", "mousedown", "selectionchange", "scroll", "wheel"];
+
+test("idle without notes sends an empty list with done false, once", () => {
+  const p = load({ timeout: 600, idle: 240 });
+  p.advance(239500);
+  assert.equal(p.submits().length, 0, "not idle at 239.5 s");
+  p.advance(500);
+  assert.deepEqual(p.submits(), [{ done: false, notes: [] }]);
+  p.advance(20000);
+  assert.equal(p.submits().length, 1);
+});
+
+test("idle with a queue and a started text sends them", () => {
+  const p = load({ timeout: 600, idle: 10 });
+  p.add(p.$("p1"), "one");
+  p.click(p.$("p2"));
+  p.type("typing");
+  p.advance(10000);
+  assert.deepEqual(p.submits(), [{
+    done: false,
+    notes: [
+      { at: "h2:A/p1", quote: "First paragraph.", note: "one" },
+      { at: "h2:A/p2", quote: "Second paragraph.", note: "typing" },
+    ],
+  }]);
+});
+
+test("each kind of activity starts the idle time again, on an element or on the document", () => {
+  for (const type of ACTIVITY) {
+    for (const onDoc of [false, true]) {
+      const p = load({ timeout: 600, idle: 10 });
+      p.advance(9500);
+      p.dispatch(onDoc ? p.doc : p.$("p1"), type);
+      p.advance(9500);
+      assert.equal(p.submits().length, 0, `${type} (${onDoc ? "document" : "element"}): restarted`);
+      p.advance(500);
+      assert.equal(p.submits().length, 1, `${type} (${onDoc ? "document" : "element"}): idle again`);
+    }
+  }
+});
+
+test("a mouse move is no activity", () => {
+  const p = load({ timeout: 600, idle: 10 });
+  p.advance(9500);
+  p.dispatch(p.$("p1"), "mousemove");
+  p.dispatch(p.doc, "mousemove");
+  p.advance(500);
+  assert.equal(p.submits().length, 1);
+});
+
+test("the activity listeners capture and are passive, and there is no mousemove listener", () => {
+  const p = load();
+  assert.equal(p.doc.listeners.mousemove, undefined);
+  for (const type of ACTIVITY) {
+    // The keydown handler of the keys has no options and is not an activity listener.
+    const opts = p.doc.listenerOptions.filter((o) => o.type === type && o.options).map((o) => o.options);
+    // JSON, because the options object comes from the realm of the page.
+    assert.equal(JSON.stringify(opts), '[{"capture":true,"passive":true}]', type);
+  }
+});
+
+test("with constant activity the total deadline still sends the notes", () => {
+  const p = load({ timeout: 30, idle: 10 });
+  p.add(p.$("p1"), "one");
+  for (let t = 0; t < 19500; t += 500) {
+    p.dispatch(p.$("p1"), "keydown", { key: "a" });
+    p.advance(500);
+  }
+  assert.equal(p.submits().length, 0, "active and not due");
+  p.dispatch(p.$("p1"), "keydown", { key: "a" });
+  p.advance(500);
+  assert.deepEqual(p.submits().map((s) => s.done), [false]);
+  assert.equal(p.submits()[0].notes.length, 1);
+});
+
+test("a timeout shorter than the idle time sends at the deadline, not by idleness", () => {
+  const p = load({ timeout: 30, idle: 25 });
+  p.advance(19500);
+  assert.equal(p.submits().length, 0, "no idle send before the idle time");
+  p.add(p.$("p1"), "one");
+  p.advance(500);
+  assert.deepEqual(p.submits().map((s) => s.notes.length), [1]);
+  p.advance(40000);
+  assert.equal(p.submits().length, 1);
+});
+
+test("after Send nothing more is sent by idleness", () => {
+  const p = load({ timeout: 600, idle: 10 });
+  p.clickButton("send");
+  p.advance(60000);
+  assert.deepEqual(p.submits().map((s) => s.done), [true]);
+});
+
+test("after a rejected idle send the next tick tries again", async () => {
+  const p = load({ timeout: 600, idle: 10, mode: "reject" });
+  p.advance(10000);
+  await flush();
+  p.advance(500);
+  assert.deepEqual(p.submits().map((s) => s.done), [false, false]);
+});
+
+test("a missing or invalid data-idle turns only the idle rule off", () => {
+  for (const idle of [null, "abc", "0"]) {
+    const p = load({ timeout: 30, idle });
+    p.advance(19500);
+    assert.equal(p.submits().length, 0, `idle ${idle}: no idle send`);
+    p.add(p.$("p1"), "one");
+    p.advance(500);
+    assert.equal(p.submits().length, 1, `idle ${idle}: the deadline still works`);
+  }
+});
+
+test("without a host there is no timer for idleness", () => {
+  const p = load({ host: false, timeout: 600, idle: 1 });
+  assert.equal(p.intervals.length, 0);
+  p.advance(10000);
+  assert.equal(p.calls.length, 0);
 });
 
 test("Escape closes an open card and drops its text, without closing the page", () => {
@@ -869,13 +996,13 @@ test("the deadline with an open edit sends the new text once, a blank text the o
   p.add(p.$("p2"), "two");
   edit(p, 0);
   p.type("changed");
-  p.advance(28000);
+  p.advance(20000);
   assert.deepEqual(p.submits(), [{ done: false, notes: [{ ...FIRST, note: "changed" }, SECOND] }]);
   const q = load({ timeout: 30 });
   q.add(q.$("p1"), "one");
   edit(q, 0);
   q.type("");
-  q.advance(28000);
+  q.advance(20000);
   assert.deepEqual(q.submits(), [{ done: false, notes: [FIRST] }]);
 });
 
