@@ -7,8 +7,10 @@
 //! the page renderer (see [`page`]), the answer mapping (see [`answer`]),
 //! the terminal presenter (see [`presenter`]) and the ask flow (see [`flow`]).
 //! The markdown renderer for the plan review gives each block an address (see [`markdown`]).
+//! The notes of an earlier review run find their blocks in the new document (see [`earlier`]).
 
 pub mod answer;
+pub mod earlier;
 pub mod flow;
 pub mod markdown;
 pub mod page;
