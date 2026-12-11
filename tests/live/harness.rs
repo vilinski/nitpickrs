@@ -224,6 +224,27 @@ impl Live {
         );
     }
 
+    /// The pane id of the left pane of a session of this guard.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the session is foreign, or its tree entry has no left pane with a `paneID`.
+    fn pane_id(&self, session: &str) -> String {
+        assert!(
+            self.sessions.iter().any(|s| s == session),
+            "foreign session"
+        );
+        let entry = self
+            .session(session)
+            .unwrap_or_else(|| panic!("session {session} is not in the tree of agterm"));
+        entry["surfaces"]
+            .as_array()
+            .and_then(|list| list.iter().find(|s| s["kind"] == "left"))
+            .and_then(|s| s["paneID"].as_str())
+            .unwrap_or_else(|| panic!("the session {session} has no left pane id: {entry}"))
+            .to_string()
+    }
+
     /// Starts `nitpickrs COMMAND FIXTURE ARGS...` against `session`. `command` is `ask` or
     /// `review`, and it picks the scenario script. `mode` is the mode of that script, or `None`
     /// for a page without a script. Returns the handle for `wait`.
@@ -240,6 +261,7 @@ impl Live {
         args: &[&str],
     ) -> usize {
         let n = self.runs.len();
+        let pane = self.pane_id(session);
         let out = self.dir.join(format!("run-{n}.out"));
         let err = self.dir.join(format!("run-{n}.err"));
         let path = format!(
@@ -254,9 +276,13 @@ impl Live {
             .env("PATH", path)
             .env("AGTERM_ENABLED", "1")
             .env("AGTERM_SESSION_ID", session)
+            // The pane of the test session, never the pane that runs cargo: the status signal
+            // of the presenter must not reach a pane of the owner.
+            .env("AGTERM_PANE_ID", pane)
             .env("NP_LIVE_AGTERMCTL", &self.real)
             .env_remove("NGTERM_ENABLED")
             .env_remove("NGTERM_SESSION_ID")
+            .env_remove("NGTERM_PANE_ID")
             .env_remove("NP_LIVE_SCENARIO")
             .stdin(Stdio::null())
             .stdout(fs::File::create(&out).expect("create the stdout file"))
@@ -368,6 +394,23 @@ impl Live {
         ctl(
             &self.real,
             &["session", "overlay", "close", "--target", session],
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    /// Sets the status of a session of this guard with `agtermctl session status`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the session does not belong to this guard or agterm refuses the command.
+    pub fn set_status(&self, session: &str, state: &str) {
+        assert!(
+            self.sessions.iter().any(|s| s == session),
+            "foreign session"
+        );
+        ctl(
+            &self.real,
+            &["session", "status", state, "--target", session],
         )
         .unwrap_or_else(|e| panic!("{e}"));
     }

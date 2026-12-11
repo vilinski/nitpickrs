@@ -6,7 +6,7 @@
 // The reports go out as the text of a note, because that text reaches stdout of `nitpickrs review`.
 (function () {
   "use strict";
-  // notes, long, deadline, escape, earlier: see run().
+  // notes, long, deadline, escape, earlier, idle: see MODES.
   const MODE = "__MODE__";
   const { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit } = npLive;
   const STEP_WAIT_MS = 4000;
@@ -185,12 +185,22 @@
     $("send").click();
   }
 
+  // Queue one note, then do nothing: the page sends it itself after the idle time.
+  // No waitForFit here: the idle time already runs.
+  async function modeIdle() {
+    await clickBlock("h2:Rollout/li1");
+    writeNote("left in the queue");
+    $("card-add").click();
+    expect($("card").hidden && $("queue").children.length === 1, "Add note did not queue the note");
+  }
+
   const MODES = {
     notes: modeNotes,
     long: modeLong,
     deadline: modeDeadline,
     escape: modeEscape,
     earlier: modeEarlier,
+    idle: modeIdle,
   };
 
   // Report a failed step as a note, so that the test shows the reason.

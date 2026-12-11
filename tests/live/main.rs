@@ -6,11 +6,16 @@
 //! presses Escape. It does not prove the behaviour of a real mouse or a real keyboard.
 //! The test never changes the page zoom: agterm has one zoom for all pages, and
 //! `tests/fit_harness.js` covers other values.
+//!
+//! This file holds the `ask` tests and the status test of both commands. `review.rs` holds the
+//! `review` tests (notes, deadline, idle end, Escape, earlier notes). `harness.rs` is the guard.
+//! `Live::spawn` gives `nitpickrs` the pane id of the test session, never the inherited one.
 
 mod harness;
 mod review;
 
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use harness::{Ask, Live};
 use serde_json::Value;
@@ -156,6 +161,76 @@ fn ask_times_out_and_closes_the_page() {
     assert!(
         !live.has_overlay(&session),
         "the overlay is still open after the timeout"
+    );
+    assert_no_session_left(&mut live);
+}
+
+/// The status in the tree entry of a session. A session without a status is `idle`.
+fn status_of(live: &Live, session: &str) -> String {
+    live.session(session)
+        .and_then(|s| s["status"].as_str().map(str::to_string))
+        .unwrap_or_else(|| "idle".to_string())
+}
+
+/// Polls up to 5 s until the session has this status, and returns the last status seen.
+fn wait_status(live: &Live, session: &str, want: &str) -> String {
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let now = status_of(live, session);
+        if now == want || Instant::now() >= end {
+            return now;
+        }
+        sleep(Duration::from_millis(200));
+    }
+}
+
+/// Opens a page without a scenario, checks that the session is `blocked` while the page is open,
+/// closes the page as its close button does, and returns the status after it.
+fn blocked_while_open(live: &mut Live, session: &str, command: &str, fixture: &str) -> String {
+    let run = live.spawn(command, session, fixture, None, &["--timeout", "60"]);
+    live.wait_loaded(session);
+    let blocked = wait_status(live, session, "blocked");
+    assert_eq!(
+        blocked, "blocked",
+        "{command}: no `blocked` while the page is open"
+    );
+    live.close_overlay(session);
+    let a = live.wait(run, Duration::from_secs(20));
+    assert_eq!(
+        a.code,
+        Some(2),
+        "stdout: {}\nstderr: {}",
+        a.stdout,
+        a.stderr
+    );
+    assert_eq!(a.stdout, r#"{"status":"dismissed"}"#);
+    status_of(live, session)
+}
+
+/// `ask` and `review` set the status `blocked` while the page is open and set the earlier status
+/// back after it. The test session has its own pane id, so the owner is not touched.
+///
+/// Known weak point (specified behaviour): `read_tree` reads only the frontmost window. When the
+/// owner changes the front window during the test, the presenter does not find the session and
+/// restores `active`, so the last check can fail then.
+#[test]
+#[ignore = "needs a running agterm"]
+fn status_is_blocked_while_a_page_is_open_and_restored_after_it() {
+    let mut live = Live::new();
+    let session = live.new_session();
+    assert_eq!(status_of(&live, &session), "idle", "a new session is idle");
+
+    // (a) An idle session is idle again after `ask`.
+    let after = blocked_while_open(&mut live, &session, "ask", FIXTURE);
+    assert_eq!(after, "idle", "ask did not restore the idle status");
+
+    // (b) `completed` and not `active`: `active` is also the fallback for an unknown session.
+    live.set_status(&session, "completed");
+    assert_eq!(status_of(&live, &session), "completed");
+    let after = blocked_while_open(&mut live, &session, "review", review::SHORT);
+    assert_eq!(
+        after, "completed",
+        "review did not restore the completed status"
     );
     assert_no_session_left(&mut live);
 }

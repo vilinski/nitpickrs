@@ -1,6 +1,8 @@
 //! Live tests of the `review` page. The scenario script `review_scenario.js` clicks blocks,
 //! selects text, writes notes and presses buttons inside the page. It reports its measures as
 //! the text of a note. A step that goes wrong becomes a note `scenario error: ...`.
+//! The tests cover: click and selection, a long document, the deadline, Escape, earlier notes
+//! and the end after the idle time (with a queued note and without notes).
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -10,7 +12,7 @@ use serde_json::Value;
 use super::harness::{Ask, Live, fixture_path};
 use super::{assert_fits, assert_no_session_left, assert_panel_width, assert_send_visible, number};
 
-const SHORT: &str = "live-review.md";
+pub const SHORT: &str = "live-review.md";
 const LONG: &str = "review.md";
 /// The scenario waits 4 s between the two Escape keys. The page must stay open for most of it.
 const ESCAPE_PAUSE_MIN: Duration = Duration::from_millis(3500);
@@ -180,6 +182,54 @@ fn review_escape_closes_the_card_then_asks_then_dismisses() {
         span >= ESCAPE_PAUSE_MIN,
         "the page closed after {span:?}, before the second Escape"
     );
+    assert_no_session_left(&mut live);
+}
+
+/// The page ends after `--idle` seconds, with a queued note and without notes. The deadline rule
+/// would send only after 50 s and the run limit is 40 s, so an end in time proves the idle rule.
+/// The test session is in the background, so this also covers the hidden page.
+#[test]
+#[ignore = "needs a running agterm"]
+fn review_ends_after_the_idle_time_with_and_without_notes() {
+    let mut live = Live::new();
+    let session = live.new_session();
+    let a = live.run(
+        "review",
+        &session,
+        SHORT,
+        Some("idle"),
+        &["--idle", "4", "--timeout", "60"],
+    );
+    let out = output(&a, 4, "timeout");
+    let n = notes(&out);
+    assert_eq!(n.len(), 1, "wrong notes: {}", a.stdout);
+    assert_note(&n[0], "h2:Rollout/li1", "Prepare");
+    assert_eq!(n[0]["note"], "left in the queue");
+    assert_closed(&live, &session);
+
+    // The same session, a page without a scenario and without a note.
+    let start = Instant::now();
+    let a = live.run(
+        "review",
+        &session,
+        SHORT,
+        None,
+        &["--idle", "2", "--timeout", "60"],
+    );
+    let took = start.elapsed();
+    assert_eq!(
+        a.code,
+        Some(4),
+        "stdout: {}\nstderr: {}",
+        a.stdout,
+        a.stderr
+    );
+    assert_eq!(a.stdout, r#"{"status":"timeout"}"#);
+    assert!(
+        took >= Duration::from_secs(2),
+        "the page ended after {took:?}, before the idle time"
+    );
+    assert_closed(&live, &session);
     assert_no_session_left(&mut live);
 }
 
