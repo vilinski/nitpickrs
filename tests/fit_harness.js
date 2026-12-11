@@ -1,11 +1,12 @@
-// Runs assets/page.js in a small fake page and checks how fit() sizes the panel.
-// Usage: node fit_harness.js <path to page.js>. Exit code 0 when all cases pass.
+// Runs the page scripts in a small fake page and checks how the panel fit sizes the panel.
+// Usage: node fit_harness.js <script path>... The scripts run in order in one context.
+// Exit code 0 when all cases pass.
 "use strict";
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-const source = fs.readFileSync(process.argv[2], "utf8");
+const sources = process.argv.slice(2).map((p) => fs.readFileSync(p, "utf8"));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 // Loads the page script. `title` is the document title, `bodyHeight` the body height in CSS px.
@@ -52,7 +53,7 @@ function load({ title = "Q", bodyHeight = 100, reply, manual = false }) {
       body: { getBoundingClientRect: () => ({ height: bodyHeight }) },
     },
   });
-  vm.runInContext(source, ctx);
+  for (const source of sources) { vm.runInContext(source, ctx); }
   return {
     resizes,
     pending,

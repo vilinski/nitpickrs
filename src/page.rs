@@ -8,10 +8,11 @@ use std::fmt::Write as _;
 use crate::question::{Choice, Question};
 
 const CSS: &str = include_str!("../assets/page.css");
+const BRIDGE_JS: &str = include_str!("../assets/bridge.js");
 const JS: &str = include_str!("../assets/page.js");
 
 /// Escapes text for HTML text and attribute values.
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -56,15 +57,33 @@ fn card(out: &mut String, c: &Choice, kind: &str, checked: bool) {
     out.push_str("</label>\n");
 }
 
+/// Builds a whole HTML document.
+///
+/// `main` is the body markup with its own `<main>` element. Each `js` part gets its own
+/// `<script>` element, in order, so a later part sees the top-level names of an earlier one.
+pub(crate) fn document(title: &str, css: &[&str], main: &str, js: &[&str]) -> String {
+    let mut out = String::new();
+    out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
+    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    let _ = writeln!(out, "<title>{}</title>", escape(title));
+    out.push_str("<style>\n");
+    for part in css {
+        out.push_str(part);
+    }
+    out.push_str("</style>\n</head>\n<body>\n");
+    out.push_str(main);
+    for part in js {
+        let _ = write!(out, "<script>\n{part}</script>\n");
+    }
+    out.push_str("</body>\n</html>\n");
+    out
+}
+
 /// Renders the page for one question.
 #[must_use]
 pub fn render(q: &Question) -> String {
     let kind = if q.multi { "checkbox" } else { "radio" };
-    let mut out = String::new();
-    out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
-    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
-    let _ = writeln!(out, "<title>{}</title>", escape(&q.ask));
-    let _ = write!(out, "<style>\n{CSS}</style>\n</head>\n<body>\n<main>\n");
+    let mut out = String::from("<main>\n");
     let _ = writeln!(out, "<h1>{}</h1>", escape(&q.ask));
     // Multi select preselects every recommended option. Single select preselects only the first.
     let first_recommended = q.options.iter().position(|c| c.recommended);
@@ -80,8 +99,7 @@ pub fn render(q: &Question) -> String {
     out.push_str("<textarea id=\"note\" rows=\"3\"></textarea>\n");
     out.push_str("<button id=\"send\" type=\"button\" disabled>Send</button>\n");
     out.push_str("<div id=\"err\" role=\"alert\"></div>\n</main>\n");
-    let _ = write!(out, "<script>\n{JS}</script>\n</body>\n</html>\n");
-    out
+    document(&q.ask, &[CSS], &out, &[BRIDGE_JS, JS])
 }
 
 #[cfg(test)]

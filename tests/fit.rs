@@ -10,6 +10,7 @@ fn page_script_sizes_the_panel_by_the_zoom() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let out = match Command::new("node")
         .arg(root.join("tests/fit_harness.js"))
+        .arg(root.join("assets/bridge.js"))
         .arg(root.join("assets/page.js"))
         .output()
     {

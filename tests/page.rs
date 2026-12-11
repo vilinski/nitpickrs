@@ -123,10 +123,17 @@ fn page_closes_on_escape() {
 
 #[test]
 fn assets_stay_small() {
+    // The files that one page includes. Each page has its own list.
+    let pages: [(&str, &[&str]); 1] = [("ask", &["page.css", "bridge.js", "page.js"])];
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
-    let total: u64 = ["page.css", "page.js"]
-        .iter()
-        .map(|f| std::fs::metadata(root.join(f)).unwrap().len())
-        .sum();
-    assert!(total <= 15_000, "assets are {total} bytes");
+    for (page, files) in pages {
+        let total: u64 = files
+            .iter()
+            .map(|f| std::fs::metadata(root.join(f)).unwrap().len())
+            .sum();
+        assert!(
+            total <= 15_000,
+            "assets of the {page} page are {total} bytes"
+        );
+    }
 }

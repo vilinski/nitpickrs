@@ -43,46 +43,38 @@ button:disabled{opacity:.4;cursor:default}
 <div id="err" role="alert"></div>
 </main>
 <script>
-(function () {
+// The terminal bridge and the panel fit, shared by every page.
+// A top-level const is visible to the later script elements of the same page.
+const nitpick = (function () {
   "use strict";
   const host = window.agterm || window.ngterm;
-  const send = document.getElementById("send");
-  const note = document.getElementById("note");
-  const err = document.getElementById("err");
-  const inputs = Array.from(document.querySelectorAll('input[name="q1"]'));
 
-  function checked() {
-    return inputs.filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
-  }
-
-  function update() {
-    send.disabled = checked().length === 0 && note.value.trim() === "";
+  function show(text) {
+    const err = document.getElementById("err");
+    if (err) { err.textContent = text; }
   }
 
   // Page bridge: agterm.request(cmd, {target, args}). The target is the page's own session.
   // The ngterm form of this call is unverified.
   // A failed request, rejected or thrown, shows its text in the error line.
-  function call(cmd, args, action, failed) {
+  // onFail (optional) is called after that text is shown, also when there is no host.
+  function call(cmd, args, action, failed, onFail) {
+    function fail(text) {
+      show(text);
+      if (typeof onFail === "function") { onFail(); }
+    }
     if (!host) {
-      err.textContent = "No terminal host found (window.agterm or window.ngterm). Cannot " + action + ".";
+      fail("No terminal host found (window.agterm or window.ngterm). Cannot " + action + ".");
       return;
     }
     try {
       const r = host.request(cmd, { args: args });
       if (r && typeof r.catch === "function") {
-        r.catch(function (e) { err.textContent = failed + e; });
+        r.catch(function (e) { fail(failed + e); });
       }
     } catch (e) {
-      err.textContent = failed + e;
+      fail(failed + e);
     }
-  }
-
-  function submit() {
-    if (send.disabled) { return; }
-    const a = { q1: checked() };
-    const n = note.value.trim();
-    if (n !== "") { a.note = n; }
-    call("session.overlay.submit", { value: JSON.stringify(a) }, "send the answer", "Send failed: ");
   }
 
   // Escape: ask the terminal to close the page's own overlay. The outcome is "dismissed".
@@ -154,6 +146,41 @@ button:disabled{opacity:.4;cursor:default}
     }, function () { apply(1); });
   }
 
+  // Fit once, then again when the body size or the window size changes.
+  function watchSize() {
+    fit();
+    if (window.ResizeObserver) { new ResizeObserver(fit).observe(document.body); }
+    // A zoom change can change the viewport without a change of the body height in CSS pixels.
+    window.addEventListener("resize", fit);
+  }
+
+  return { host: host, call: call, dismiss: dismiss, watchSize: watchSize };
+})();
+</script>
+<script>
+(function () {
+  "use strict";
+  const send = document.getElementById("send");
+  const note = document.getElementById("note");
+  const err = document.getElementById("err");
+  const inputs = Array.from(document.querySelectorAll('input[name="q1"]'));
+
+  function checked() {
+    return inputs.filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
+  }
+
+  function update() {
+    send.disabled = checked().length === 0 && note.value.trim() === "";
+  }
+
+  function submit() {
+    if (send.disabled) { return; }
+    const a = { q1: checked() };
+    const n = note.value.trim();
+    if (n !== "") { a.note = n; }
+    nitpick.call("session.overlay.submit", { value: JSON.stringify(a) }, "send the answer", "Send failed: ");
+  }
+
   inputs.forEach(function (i) {
     // A radio fires no change event when the checked one is clicked again.
     // A mouse click on the selected card clears it. Only pointerdown arms this,
@@ -180,15 +207,12 @@ button:disabled{opacity:.4;cursor:default}
       // While an input method composes text, Escape only cancels the composition.
       if (e.isComposing) { return; }
       e.preventDefault();
-      dismiss();
+      nitpick.dismiss();
     }
   });
-  if (!host) { err.textContent = "No terminal host found (window.agterm or window.ngterm)."; }
+  if (!nitpick.host) { err.textContent = "No terminal host found (window.agterm or window.ngterm)."; }
   update();
-  fit();
-  if (window.ResizeObserver) { new ResizeObserver(fit).observe(document.body); }
-  // A zoom change can change the viewport without a change of the body height in CSS pixels.
-  window.addEventListener("resize", fit);
+  nitpick.watchSize();
 })();
 </script>
 </body>
