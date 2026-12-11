@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+const PRELUDE_JS: &str = include_str!("prelude.js");
 const SCENARIO_JS: &str = include_str!("scenario.js");
 const REVIEW_SCENARIO_JS: &str = include_str!("review_scenario.js");
 const SESSION_PLACEHOLDER: &str = "__SESSION_ID__";
@@ -223,38 +224,14 @@ impl Live {
         );
     }
 
-    /// Starts `nitpickrs ask FIXTURE ARGS...` against `session`. `mode` is the mode of the
-    /// scenario script, or `None` for a page without a script. Returns the handle for `wait`.
+    /// Starts `nitpickrs COMMAND FIXTURE ARGS...` against `session`. `command` is `ask` or
+    /// `review`, and it picks the scenario script. `mode` is the mode of that script, or `None`
+    /// for a page without a script. Returns the handle for `wait`.
     ///
     /// # Panics
     ///
     /// Panics when the files cannot be written or the binary cannot start.
-    pub fn spawn_ask(
-        &mut self,
-        session: &str,
-        fixture: &str,
-        mode: Option<&str>,
-        args: &[&str],
-    ) -> usize {
-        self.spawn("ask", session, fixture, mode, args)
-    }
-
-    /// Starts `nitpickrs review FIXTURE ARGS...` like `spawn_ask`, with the scenario of `review`.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the files cannot be written or the binary cannot start.
-    pub fn spawn_review(
-        &mut self,
-        session: &str,
-        fixture: &str,
-        mode: Option<&str>,
-        args: &[&str],
-    ) -> usize {
-        self.spawn("review", session, fixture, mode, args)
-    }
-
-    fn spawn(
+    pub fn spawn(
         &mut self,
         command: &str,
         session: &str,
@@ -290,7 +267,7 @@ impl Live {
             } else {
                 SCENARIO_JS
             };
-            let js = template
+            let js = format!("{PRELUDE_JS}{template}")
                 .replace(SESSION_PLACEHOLDER, session)
                 .replace(MODE_PLACEHOLDER, mode);
             let file = self.dir.join(format!("scenario-{n}.html"));
@@ -331,21 +308,16 @@ impl Live {
         read_ask(r, code)
     }
 
-    /// Runs `nitpickrs ask` and waits for its end.
-    pub fn ask(&mut self, session: &str, fixture: &str, mode: Option<&str>, args: &[&str]) -> Ask {
-        let run = self.spawn_ask(session, fixture, mode, args);
-        self.wait(run, RUN_LIMIT)
-    }
-
-    /// Runs `nitpickrs review` and waits for its end.
-    pub fn review(
+    /// Runs `nitpickrs COMMAND` like `spawn` and waits for its end.
+    pub fn run(
         &mut self,
+        command: &str,
         session: &str,
         fixture: &str,
         mode: Option<&str>,
         args: &[&str],
     ) -> Ask {
-        let run = self.spawn_review(session, fixture, mode, args);
+        let run = self.spawn(command, session, fixture, mode, args);
         self.wait(run, RUN_LIMIT)
     }
 

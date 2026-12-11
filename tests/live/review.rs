@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::harness::{Ask, Live, fixture_path};
-use super::{assert_no_session_left, number};
+use super::{assert_fits, assert_no_session_left, assert_panel_width, assert_send_visible, number};
 
 const SHORT: &str = "live-review.md";
 const LONG: &str = "review.md";
@@ -59,41 +59,18 @@ fn assert_closed(live: &Live, session: &str) {
     );
 }
 
-/// The panel height is the body height x the page zoom, and `#send` is inside the panel.
-fn assert_fits(r: &Value) {
-    let zoom = number(r, "zoom");
-    let panel = number(r, "overlayHeight");
-    let want = number(r, "bodyHeight") * zoom;
-    assert!(
-        (panel - want).abs() <= 2.0,
-        "the panel height {panel} pt is not body height x zoom {want} pt: {r}"
-    );
-    assert_send_visible(r);
-}
-
-/// `#send` is completely inside the visible area: the panel, and the window when it follows.
-fn assert_send_visible(r: &Value) {
-    let panel_css = number(r, "overlayHeight") / number(r, "zoom");
-    let (top, bottom) = (number(r, "sendTop"), number(r, "sendBottom"));
-    assert!(
-        top >= 0.0 && bottom <= panel_css,
-        "Send is not inside the panel ({panel_css} CSS px): {r}"
-    );
-    // A background session may not resize its web view with the panel.
-    if (number(r, "innerHeight") - panel_css).abs() <= 2.0 {
-        assert!(
-            bottom <= number(r, "innerHeight"),
-            "Send is below the window: {r}"
-        );
-    }
-}
-
 #[test]
 #[ignore = "needs a running agterm"]
 fn review_fits_and_collects_a_click_and_a_selection() {
     let mut live = Live::new();
     let session = live.new_session();
-    let a = live.review(&session, SHORT, Some("notes"), &["--timeout", "30"]);
+    let a = live.run(
+        "review",
+        &session,
+        SHORT,
+        Some("notes"),
+        &["--timeout", "30"],
+    );
     let out = output(&a, 0, "reviewed");
     let n = notes(&out);
     assert_eq!(n.len(), 2, "wrong notes: {}", a.stdout);
@@ -101,10 +78,7 @@ fn review_fits_and_collects_a_click_and_a_selection() {
     let first = report(&n[0]);
     eprintln!("live: {first}");
     assert_fits(&first);
-    assert!(
-        (number(&first, "overlayWidth") - 768.0).abs() < 0.5,
-        "the panel width is not 768 pt: {first}"
-    );
+    assert_panel_width(&first);
     assert_note(&n[1], "h2:Rollout/p1", "switch DNS");
     assert_eq!(n[1]["note"], "second note");
     assert_closed(&live, &session);
@@ -116,7 +90,7 @@ fn review_fits_and_collects_a_click_and_a_selection() {
 fn review_keeps_the_bottom_bar_visible_in_a_long_document() {
     let mut live = Live::new();
     let session = live.new_session();
-    let a = live.review(&session, LONG, Some("long"), &["--timeout", "40"]);
+    let a = live.run("review", &session, LONG, Some("long"), &["--timeout", "40"]);
     let out = output(&a, 0, "reviewed");
     let n = notes(&out);
     assert_eq!(n.len(), 1, "wrong notes: {}", a.stdout);
@@ -145,7 +119,13 @@ fn review_keeps_the_bottom_bar_visible_in_a_long_document() {
 fn review_sends_the_started_note_at_the_deadline() {
     let mut live = Live::new();
     let session = live.new_session();
-    let a = live.review(&session, SHORT, Some("deadline"), &["--timeout", "6"]);
+    let a = live.run(
+        "review",
+        &session,
+        SHORT,
+        Some("deadline"),
+        &["--timeout", "6"],
+    );
     let out = output(&a, 4, "timeout");
     let n = notes(&out);
     assert_eq!(n.len(), 1, "wrong notes: {}", a.stdout);
@@ -183,7 +163,13 @@ fn open_span(live: &Live, session: &str) -> Duration {
 fn review_escape_closes_the_card_then_asks_then_dismisses() {
     let mut live = Live::new();
     let session = live.new_session();
-    let run = live.spawn_review(&session, SHORT, Some("escape"), &["--timeout", "30"]);
+    let run = live.spawn(
+        "review",
+        &session,
+        SHORT,
+        Some("escape"),
+        &["--timeout", "30"],
+    );
     // The scenario waits between the two Escape keys. The page must stay open that long.
     let span = open_span(&live, &session);
     let a = live.wait(run, Duration::from_secs(20));
@@ -203,7 +189,8 @@ fn review_shows_earlier_notes_and_sends_only_new_ones() {
     let mut live = Live::new();
     let session = live.new_session();
     let notes_file = fixture_path("live-notes.json");
-    let a = live.review(
+    let a = live.run(
+        "review",
         &session,
         SHORT,
         Some("earlier"),

@@ -1,24 +1,19 @@
-// Scenario for the live test of the `review` page. The harness replaces the two placeholders and
-// the wrapper of `agtermctl` appends the result to the page file, after `</html>`.
+// Scenario for the live test of the `review` page. The harness replaces the two placeholders, puts
+// prelude.js (the shared helpers) in front of it and the wrapper of `agtermctl` appends the result to the page file, after `</html>`.
 // It runs inside the real page, in the web view of a real agterm session.
 // setTimeout is used on purpose: a hidden web view may not draw frames (no requestAnimationFrame)
 // and may not fire a ResizeObserver.
 // The reports go out as the text of a note, because that text reaches stdout of `nitpickrs review`.
 (function () {
   "use strict";
-  const SESSION_ID = "__SESSION_ID__";
   // notes, long, deadline, escape, earlier: see run().
   const MODE = "__MODE__";
-  const FIT_WAIT_MS = 8000;
+  const { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit } = npLive;
   const STEP_WAIT_MS = 4000;
   // The time between the first and the second Escape of the mode "escape". The test checks it.
   const ESCAPE_PAUSE_MS = 4000;
 
   const $ = function (id) { return document.getElementById(id); };
-
-  function sleep(ms) {
-    return new Promise(function (resolve) { setTimeout(resolve, ms); });
-  }
 
   async function until(what, test, ms) {
     const end = Date.now() + (ms || STEP_WAIT_MS);
@@ -34,45 +29,6 @@
     const b = document.querySelector('[data-at="' + at + '"]');
     if (!b) { throw new Error("no block " + at); }
     return b;
-  }
-
-  // The object with this id, at any depth of the tree reply.
-  function findSession(node) {
-    if (!node || typeof node !== "object") { return null; }
-    if (node.id === SESSION_ID && !Array.isArray(node)) { return node; }
-    const keys = Object.keys(node);
-    for (let i = 0; i < keys.length; i += 1) {
-      const hit = findSession(node[keys[i]]);
-      if (hit) { return hit; }
-    }
-    return null;
-  }
-
-  async function ownSession() {
-    const s = findSession(await window.agterm.request("tree"));
-    if (!s) { throw new Error("session " + SESSION_ID + " not in the tree reply"); }
-    return s;
-  }
-
-  function zoomOf(s) {
-    const o = Array.isArray(s.htmlOverlays) ? s.htmlOverlays[0] : null;
-    return o && typeof o.zoom === "number" && o.zoom > 0 ? o.zoom : 1;
-  }
-
-  function bodyHeight() {
-    return document.body.getBoundingClientRect().height;
-  }
-
-  // Wait until the panel height equals body height x zoom, at most FIT_WAIT_MS.
-  async function waitForFit() {
-    const end = Date.now() + FIT_WAIT_MS;
-    let s = await ownSession();
-    while (!(typeof s.overlayHeight === "number"
-      && Math.abs(s.overlayHeight - bodyHeight() * zoomOf(s)) <= 2) && Date.now() < end) {
-      await sleep(100);
-      s = await ownSession();
-    }
-    return s;
   }
 
   // Wait until the panel height stays the same for 1 s: a capped panel never equals the body.
