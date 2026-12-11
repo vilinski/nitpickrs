@@ -10,6 +10,8 @@
 //!   An HTML block is a paragraph block with the class `raw`.
 //! - Only a link to `http://` or `https://` is an `<a href>`. Other links show their text.
 //! - An image shows only its alt text.
+//! - Each top-level heading starts a flat `<section class="block">` that holds its content.
+//!   A table is in a `<div class="table-wrap">`, and each line of a code block is a `<span class="code-line">`.
 //! - A table cell has the class `left`, `center` or `right` when the alignment row sets one.
 //!
 //! Every block element has `data-at` (the address), `data-q` (the first [`QUOTE_CHARS`]
@@ -21,7 +23,9 @@ use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEn
 
 use crate::page::escape;
 
+mod code;
 mod output;
+mod section;
 use output::Op;
 pub(crate) use output::collapse;
 
@@ -37,6 +41,9 @@ pub struct Block {
     pub text: String,
     /// The byte offset in [`Document::html`] at which an earlier note for this block can be inserted.
     pub notes_at: usize,
+    /// The text of the nearest top-level heading above, or of the block itself when it is
+    /// such a heading. It is empty before the first heading.
+    pub section: String,
 }
 
 /// The rendered file.
@@ -59,8 +66,14 @@ struct Item {
 #[derive(Default)]
 struct Renderer {
     ops: Vec<Op>,
-    /// The address and the raw text of each block.
-    blocks: Vec<(String, String)>,
+    /// The address, the raw text and the section (the block of its heading) of each block.
+    blocks: Vec<(String, String, Option<usize>)>,
+    /// The block of the heading of the open section.
+    heading: Option<usize>,
+    /// A section is open.
+    section_open: bool,
+    /// The state of the open code block or metadata block.
+    code: code::Code,
     /// The open blocks. The text goes to the last one.
     targets: Vec<usize>,
     /// The address of the nearest heading above.
@@ -93,6 +106,7 @@ pub fn render(src: &str) -> Document {
     for event in Parser::new_ext(src, options) {
         r.event(event);
     }
+    r.end_section();
     output::build(r.ops, &r.blocks)
 }
 
@@ -144,7 +158,7 @@ impl Renderer {
 
     fn new_block(&mut self, at: String, tag: &str, class: Option<&'static str>) -> usize {
         let idx = self.blocks.len();
-        self.blocks.push((at, String::new()));
+        self.blocks.push((at, String::new(), self.heading));
         self.targets.push(idx);
         self.ops.push(Op::Open {
             idx,
@@ -196,7 +210,11 @@ impl Renderer {
     }
 
     fn event(&mut self, event: Event<'_>) {
+        if !self.section_open && !matches!(event, Event::Start(Tag::Heading { .. })) {
+            self.start_section(None);
+        }
         match event {
+            Event::Text(s) if self.code != code::Code::Outside => self.code_text(&s),
             Event::Start(tag) => self.start(tag),
             Event::End(tag) => self.end(tag),
             Event::Text(s)
@@ -237,6 +255,8 @@ impl Renderer {
                 let tag = format!("h{}", heading_level(level));
                 if self.top_level() {
                     // The address is known when the text is complete.
+                    self.heading = Some(self.blocks.len());
+                    self.start_section(self.heading);
                     self.new_block(String::new(), &tag, None);
                 } else {
                     self.html(&format!("<{tag}>"));
@@ -251,6 +271,7 @@ impl Renderer {
                 self.quote_depth += 1;
             }
             Tag::CodeBlock(_) | Tag::MetadataBlock(_) => {
+                self.code = code::Code::BetweenLines;
                 if self.quote_depth == 0 {
                     self.start_block("code", "pre", None);
                     self.html("<code>");
@@ -274,7 +295,7 @@ impl Renderer {
             Tag::Table(aligns) => {
                 self.aligns = aligns;
                 self.in_body = false;
-                self.html("<table>");
+                self.html("<div class=\"table-wrap\"><table>");
             }
             Tag::TableHead => {
                 self.in_head = true;
@@ -326,6 +347,7 @@ impl Renderer {
                 self.plain(" ");
             }
             TagEnd::CodeBlock | TagEnd::MetadataBlock(_) => {
+                self.end_code();
                 self.html("</code>");
                 if self.quote_depth == 0 {
                     self.end_block("pre");
@@ -455,7 +477,7 @@ impl Renderer {
             self.html("</tbody>");
         }
         self.in_body = false;
-        self.html("</table>");
+        self.html("</table></div>");
         // The notes of a row go after the table.
         for idx in std::mem::take(&mut self.table_rows) {
             self.ops.push(Op::Notes(idx));

@@ -102,7 +102,7 @@ fn fixture_html_of_every_block_kind() {
     let html = render(FIXTURE).html;
     for expected in [
         // metadata block, shown as code
-        "<pre data-at=\"code1\" data-q=\"title: Plan owner: team\" tabindex=\"0\"><code>title: Plan\nowner: team\n</code></pre>",
+        "<pre data-at=\"code1\" data-q=\"title: Plan owner: team\" tabindex=\"0\"><code><span class=\"code-line\">title: Plan\n</span><span class=\"code-line\">owner: team\n</span></code></pre>",
         "<p data-at=\"p1\" data-q=\"Intro before the first heading.\" tabindex=\"0\">Intro before the first heading.</p>",
         "<h1 data-at=\"h1:Plan\" data-q=\"Plan\" tabindex=\"0\">Plan</h1>",
         "<h3 data-at=\"h3:Safety\" data-q=\"Safety\" tabindex=\"0\">Safety</h3>",
@@ -110,8 +110,8 @@ fn fixture_html_of_every_block_kind() {
         "<ol><li data-at=\"h2:Rollout/li7\"",
         "<blockquote data-at=\"h2:Rollout/quote1\" data-q=\"Quoted text item in a quote second item\" tabindex=\"0\"><p>Quoted text</p><ul><li>item in a quote</li><li>second item</li></ul></blockquote>",
         // mermaid is a normal code block
-        "<pre data-at=\"h2:Rollout/code2\" data-q=\"graph TD A --&gt; B\" tabindex=\"0\"><code>graph TD\n  A --&gt; B\n</code></pre>",
-        "<pre data-at=\"h2:Rollout/code3\" data-q=\"indented code\" tabindex=\"0\"><code>indented code\n</code></pre>",
+        "<pre data-at=\"h2:Rollout/code2\" data-q=\"graph TD A --&gt; B\" tabindex=\"0\"><code><span class=\"code-line\">graph TD\n</span><span class=\"code-line\">  A --&gt; B\n</span></code></pre>",
+        "<pre data-at=\"h2:Rollout/code3\" data-q=\"indented code\" tabindex=\"0\"><code><span class=\"code-line\">indented code\n</span></code></pre>",
         "<p class=\"raw\" data-at=\"h2:Rollout/p2\" data-q=\"&lt;div&gt;raw block&lt;/div&gt;\" tabindex=\"0\">&lt;div&gt;raw block&lt;/div&gt;",
         "<code>inline code</code>, <strong>strong</strong> and <em>emphasis</em>",
         "<a href=\"https://example.com/a?b=1&amp;c=2\">link</a> and bad.",
@@ -316,7 +316,7 @@ fn notes_at_for_paragraph_heading_quote_and_code() {
     assert!(after(&doc, "h1:H/p1").starts_with("<blockquote"));
     assert!(after(&doc, "h1:H/quote1").starts_with("<pre"));
     assert!(after(&doc, "h1:H/code1").starts_with("<p data-at=\"h1:H/p2\""));
-    assert_eq!(after(&doc, "h1:H/p2"), "");
+    assert_eq!(after(&doc, "h1:H/p2"), "</section>");
     assert!(doc.html[..doc.blocks[1].notes_at].ends_with("text</p>"));
 }
 
@@ -325,7 +325,7 @@ fn notes_at_for_a_list_item_without_a_nested_list() {
     let doc = render("- one\n- two\n");
     assert!(after(&doc, "li1").starts_with("</li><li"));
     assert!(doc.html[..doc.blocks[0].notes_at].ends_with(">one"));
-    assert_eq!(after(&doc, "li2"), "</li></ul>");
+    assert_eq!(after(&doc, "li2"), "</li></ul></section>");
 }
 
 #[test]
@@ -336,7 +336,7 @@ fn notes_at_for_a_list_item_with_a_nested_list() {
     assert!(doc.html[outer..].starts_with("<ul><li data-at=\"li2\""));
     assert_eq!(
         after(&doc, "li2"),
-        "</li></ul></li><li data-at=\"li3\" data-q=\"next\" tabindex=\"0\">next</li></ul>"
+        "</li></ul></li><li data-at=\"li3\" data-q=\"next\" tabindex=\"0\">next</li></ul></section>"
     );
 }
 
@@ -351,8 +351,8 @@ fn notes_at_of_a_loose_item_is_before_the_nested_list() {
 #[test]
 fn notes_at_of_a_list_item_with_code_is_before_its_end() {
     let doc = render("- item\n\n  ```\n  c\n  ```\n");
-    assert_eq!(after(&doc, "li1"), "</li></ul>");
-    assert_eq!(after(&doc, "code1"), "</li></ul>");
+    assert_eq!(after(&doc, "li1"), "</li></ul></section>");
+    assert_eq!(after(&doc, "code1"), "</li></ul></section>");
     assert!(doc.html[..block(&doc, "code1").notes_at].ends_with("</pre>"));
 }
 
@@ -362,7 +362,7 @@ fn notes_at_of_every_row_is_after_the_table() {
     for at in ["tr1", "tr2", "tr3"] {
         assert!(after(&doc, at).starts_with("<p data-at=\"p1\""), "{at}");
     }
-    assert!(doc.html[..doc.blocks[0].notes_at].ends_with("</table>"));
+    assert!(doc.html[..doc.blocks[0].notes_at].ends_with("</table></div>"));
 }
 
 #[test]
@@ -435,6 +435,12 @@ fn image_as_the_text_of_a_link_has_no_link() {
     assert_eq!(doc.blocks[0].text, "alt");
 }
 
+/// The tags that the renderer may write. A name with `/` is an end tag.
+const KNOWN_TAGS: &str = "p /p h1 /h1 h2 /h2 h3 /h3 ul /ul ol /ol li /li section /section \
+    button /button svg /svg use div /div span /span table /table thead /thead tbody /tbody \
+    tr /tr th /th td /td blockquote /blockquote pre /pre code /code em /em strong /strong \
+    del /del a /a br hr";
+
 #[test]
 fn every_tag_of_the_fixture_is_known() {
     let html = render(FIXTURE).html;
@@ -444,51 +450,7 @@ fn every_tag_of_the_fixture_is_known() {
         let end = tail.find(|c: char| !(c.is_ascii_alphanumeric() || c == '/'));
         let name = &tail[..end.unwrap_or(tail.len())];
         assert!(
-            [
-                "p",
-                "/p",
-                "h1",
-                "/h1",
-                "h2",
-                "/h2",
-                "h3",
-                "/h3",
-                "ul",
-                "/ul",
-                "ol",
-                "/ol",
-                "li",
-                "/li",
-                "table",
-                "/table",
-                "thead",
-                "/thead",
-                "tbody",
-                "/tbody",
-                "tr",
-                "/tr",
-                "th",
-                "/th",
-                "td",
-                "/td",
-                "blockquote",
-                "/blockquote",
-                "pre",
-                "/pre",
-                "code",
-                "/code",
-                "em",
-                "/em",
-                "strong",
-                "/strong",
-                "del",
-                "/del",
-                "a",
-                "/a",
-                "br",
-                "hr",
-            ]
-            .contains(&name),
+            KNOWN_TAGS.split(' ').any(|t| t == name),
             "unknown tag {name:?}"
         );
         rest = &tail[end.unwrap_or(tail.len())..];

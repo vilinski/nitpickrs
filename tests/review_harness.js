@@ -123,11 +123,12 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok" } = {}) {
   const tr1 = e("tr", { id: "tr1", "data-at": "h2:A/tr1", "data-q": "H", tabindex: "0" }, [e("th", { id: "th" }, ["H"])]);
   const tr2 = e("tr", { id: "tr2", "data-at": "h2:A/tr2", "data-q": "c1", tabindex: "0" }, [e("td", {}, ["c1"])]);
   const table = e("table", { id: "table" }, [e("tbody", {}, [tr1, tr2])]);
+  const wrap = e("div", { class: "table-wrap", id: "wrap" }, [table]);
   const empty = e("pre", { id: "empty", "data-at": "h2:A/code1", tabindex: "0" });
   const docEl = e("div", { id: "doc" }, [
     para("p1", "h2:A/p1", "First paragraph.", ["First ", link, " paragraph."]),
     para("p2", "h2:A/p2", "Second paragraph.", ["Second paragraph."]),
-    e("ul", { id: "outer" }, [li1]), table, empty, earlier,
+    e("ul", { id: "outer" }, [li1]), wrap, empty, earlier,
   ]);
   const cardEl = e("div", { id: "card", hidden: true }, [
     e("div", { id: "card-quote" }),
@@ -279,13 +280,14 @@ test("a list item: the card goes before its nested list, or at its end", () => {
   assert.ok(p.$("li2").classList.contains("card-here"));
 });
 
-test("a table row: the card goes after the table", () => {
+test("a table row: the card goes after the table wrapper, not into it", () => {
   const p = load();
   p.click(p.$("tr2"));
-  assert.equal(p.$("table").nextSibling, p.$("card"));
+  assert.equal(p.$("wrap").nextSibling, p.$("card"));
+  assert.equal(p.$("table").nextSibling, null);
   assert.equal(p.text("card-quote"), "c1");
   p.click(p.$("th"));
-  assert.equal(p.$("table").nextSibling, p.$("card"));
+  assert.equal(p.$("wrap").nextSibling, p.$("card"));
   assert.equal(p.text("card-quote"), "H");
 });
 

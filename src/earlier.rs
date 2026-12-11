@@ -161,6 +161,7 @@ mod tests {
                     at: (*at).into(),
                     text: (*text).into(),
                     notes_at: 0,
+                    section: String::new(),
                 })
                 .collect(),
         }

@@ -17,6 +17,9 @@ pub(super) enum Op {
         tag: String,
         class: Option<&'static str>,
     },
+    /// The opening tag of a section and its marker button. `heading` is the block of the
+    /// heading that starts it, or `None` before the first heading.
+    Section { heading: Option<usize> },
     /// The position for the notes of a block is here.
     Notes(usize),
 }
@@ -27,13 +30,14 @@ pub(crate) fn collapse(s: &str) -> String {
 }
 
 /// Builds the document. `raw` has the address and the raw text of each block.
-pub(super) fn build(ops: Vec<Op>, raw: &[(String, String)]) -> Document {
+pub(super) fn build(ops: Vec<Op>, raw: &[(String, String, Option<usize>)]) -> Document {
     let mut blocks: Vec<Block> = raw
         .iter()
-        .map(|(at, text)| Block {
+        .map(|(at, text, heading)| Block {
             at: at.clone(),
             text: collapse(text),
             notes_at: 0,
+            section: heading.map_or_default(|h| collapse(&raw[h].1)),
         })
         .collect();
     let mut html = String::new();
@@ -41,6 +45,10 @@ pub(super) fn build(ops: Vec<Op>, raw: &[(String, String)]) -> Document {
         match op {
             Op::Html(s) => html.push_str(&s),
             Op::Notes(idx) => blocks[idx].notes_at = html.len(),
+            Op::Section { heading } => {
+                let name = heading.map_or(String::new(), |h| blocks[h].text.clone());
+                section_open(&mut html, &name);
+            }
             Op::Open { idx, tag, class } => {
                 let block = &blocks[idx];
                 let _ = write!(html, "<{tag}");
@@ -58,4 +66,23 @@ pub(super) fn build(ops: Vec<Op>, raw: &[(String, String)]) -> Document {
         }
     }
     Document { html, blocks }
+}
+
+/// Writes the opening tag of a section and its marker button.
+fn section_open(html: &mut String, name: &str) {
+    let (attr, label) = if name.is_empty() {
+        (String::new(), "Add note".to_owned())
+    } else {
+        let name = escape(name);
+        (
+            format!(" data-name=\"{name}\""),
+            format!("Add note to {name}"),
+        )
+    };
+    let _ = write!(
+        html,
+        "<section class=\"block\"{attr}><button class=\"block-marker\" type=\"button\" \
+         tabindex=\"-1\" aria-label=\"{label}\"><svg aria-hidden=\"true\">\
+         <use href=\"#i-dots\"/></svg></button>"
+    );
 }

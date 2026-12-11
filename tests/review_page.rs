@@ -109,7 +109,7 @@ fn an_earlier_note_of_a_list_item_is_inside_the_item() {
 #[test]
 fn an_earlier_note_of_a_table_row_follows_the_table() {
     let html = page(vec![note("h2:A/tr2", Some("c1"), "check")]);
-    let expected = format!("</table>{}", aside("c1", "check"));
+    let expected = format!("</table></div>{}", aside("c1", "check"));
     assert!(html.contains(&expected), "{html}");
 }
 
@@ -130,7 +130,7 @@ fn notes_are_ordered_by_position_and_keep_their_order_at_one_place() {
         "the order of the notes at the table"
     );
     assert_eq!(html.matches("class=\"earlier\"").count(), 3);
-    assert!(html.contains("c2</td></tr></tbody></table><aside"));
+    assert!(html.contains("c2</td></tr></tbody></table></div><aside"));
 }
 
 #[test]

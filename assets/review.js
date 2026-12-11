@@ -136,8 +136,9 @@
     if (block.tagName === "LI") {
       block.insertBefore(card, block.querySelector(":scope > ul, :scope > ol"));
     } else if (block.tagName === "TR") {
-      const table = block.closest("table");
-      table.parentNode.insertBefore(card, table.nextSibling);
+      // The wrapper scrolls, so the card goes after it, not into it.
+      const wrap = block.closest(".table-wrap");
+      wrap.parentNode.insertBefore(card, wrap.nextSibling);
     } else {
       block.parentNode.insertBefore(card, block.nextSibling);
     }
