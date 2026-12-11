@@ -132,7 +132,32 @@ Ask page behaviour (R-3):
 {"status":"reviewed","notes":[{"at":"h2:Rollout/p3","quote":"switch DNS","note":"who owns this?"},
                               {"at":"diagram1/node:Cache","note":"missing TTL"}]}
 ```
-Locators are stable block ids (heading path plus paragraph index), not CSS paths.
+Locators are stable block ids (nearest heading plus block kind and number), not CSS paths.
+
+Review output (R-10):
+```json
+{"status":"reviewed","notes":[{"at":"h2:Rollout/p3","quote":"switch DNS","note":"who owns this?"}]}
+{"status":"reviewed","notes":[]}
+{"status":"timeout","notes":[{"at":"h2:Rollout/p3","quote":"switch DNS","note":"who owns this?"}]}
+{"status":"timeout"}
+{"status":"dismissed"}
+```
+- `reviewed` means that the human pressed Send. An empty `notes` list means "no remarks".
+- `timeout` has `notes` only when the human had notes at the deadline. The review is then not finished.
+- `quote` is the selected text. Without a selection it is the first 80 characters of the block.
+  Whitespace runs in a quote are one space. A block without text gives no `quote`.
+- The output holds only the notes of this run, never the notes that came in through `--notes`.
+
+Block addresses (`at`, R-10):
+- A heading is `h<level>:<heading text>`, for example `h2:Rollout`.
+  The text is used as it is, also with `/` or `#` in it. An address is an opaque string.
+- Every other block is `<nearest heading above>/<kind><number>`, for example `h2:Rollout/p3`.
+  Before the first heading there is only `<kind><number>`, for example `p1`.
+- Kinds: `p` paragraph, `li` list item, `tr` table row (the header row is `tr1`), `quote` block quote, `code` code block.
+  The number starts at 1 and counts each kind separately below its heading.
+- A repeated heading (same level and text) gets a number: `h2:Rollout#2`, and its blocks `h2:Rollout#2/p1`.
+- A block quote is one block with everything in it. Paragraphs in a list item belong to the item.
+  Nested list items, and code blocks and tables in a list item, are blocks of their own.
 
 Ask output (R-1): `q1` is the key of the one question; `note` is left out when empty.
 An answer with only a note has an empty `q1`, for example `{"q1":[],"note":"..."}` (R-3).
@@ -141,7 +166,7 @@ An answer with only a note has an empty `q1`, for example `{"q1":[],"note":"..."
 {"status":"dismissed"}
 {"status":"timeout"}
 ```
-Exit codes: 0 answered, 2 dismissed, 3 no terminal found or overlay slot taken,
+Exit codes: 0 answered or reviewed, 2 dismissed, 3 no terminal found or overlay slot taken,
 4 timeout (R-8), 1 any other error.
 
 ## Steps
@@ -169,6 +194,33 @@ No test needs a terminal. R-1 builds only this step; steps 1, 2 and 4 to 7 stay 
 Render markdown with `pulldown-cmark`. Give every block a stable id. JS: click a block or select
 text, open a note card, queue notes, send. Output as above. Re-run after the agent edits the
 plan: show notes again on matching blocks.
+
+`nitpickrs review FILE.md [--timeout SECS] [--notes FILE]` (R-10):
+- **Waiting:** 90 seconds by default, as `ask`. For a long plan the agent passes a larger `--timeout`
+  and raises the limit of its own shell call above it.
+- **Deadline:** a closed page cannot send anything, so the page sends its notes itself 2 seconds before
+  the timeout (at half of the time when the timeout is shorter than 4 seconds).
+  A started note with text goes with them. Without any note the page sends nothing.
+- **Notes:** a click on a block or a text selection opens a note card at the block.
+  Notes collect in a queue. The queue and Send are always visible at the bottom, and a queued note can be removed.
+  A started note with text also goes with Send, and it goes into the queue when another block is opened.
+- **Escape:** it closes an open card and drops its text. With an empty queue it closes the page.
+  With notes in the queue the first Escape asks, and the second Escape closes the page without sending.
+  The close button of the panel closes at once.
+- **Earlier notes:** `--notes FILE` reads the JSON of one earlier run (`reviewed` or `timeout`) and shows its notes read-only.
+  A note goes to the first match:
+  1. the block with the same address that still contains the quote;
+  2. the only block that contains the quote;
+  3. the block with the same address, marked "text changed";
+  4. the list of notes without a block at the top of the page.
+- **Safety:** the page can run terminal commands, so nothing from the file becomes active content.
+  Raw HTML shows as text, only `http` and `https` links are links, and an image shows its alt text.
+  The terminal asks the human and then opens a link in the browser.
+- **Mermaid:** a `mermaid` block shows as a normal code block until step 5.
+- **Known limit:** the queue lives only in the page. A reload of the page, for example after a theme change
+  of the terminal, loses it.
+- **Open live check by the owner:** block click, text selection, send, notes at the deadline, Escape, panel height
+  and the visible bottom bar in agterm. The tests run without a terminal.
 
 ### 5. Diagram annotation
 Render Mermaid blocks to inline SVG. Same note JS on SVG nodes and edges. Depends on step 1.
