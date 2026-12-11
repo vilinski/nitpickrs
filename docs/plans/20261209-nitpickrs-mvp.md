@@ -67,6 +67,25 @@ later.
   - A dismissed page is already closed, so nitpickrs sends no close command for it.
   - The ngterm branch uses the same commands through the name table. It is not checked on a real
     ngterm (decision of the owner); agterm comes first.
+- **Live check (R-11):** the owner does not check page changes by hand.
+  `cargo test --test live -- --ignored` checks the pages in a real agterm, and hansolo runs it in
+  `verify.command` after the normal tests (decision of the owner).
+  - Each test creates its own background session with a unique name, runs the real `nitpickrs`
+    binary against it and always closes it. The session runs a `sleep` command, so it also closes
+    by itself when the test is killed. The test never selects or changes another session.
+  - A wrapper for `agtermctl`, first in `PATH`, adds a scenario script to the page and then runs the
+    real `agtermctl`. The program has no code for the test.
+  - The script clicks and types inside the page. So the check does not prove the behaviour of a
+    real mouse or a real keyboard.
+  - It runs at the current page zoom, because agterm has one zoom for all pages.
+    `tests/fit_harness.js` covers other zoom values.
+  - Without a running agterm the live check fails with a clear message. It is never skipped.
+    It wakes a sleeping display, because agterm starts no terminal while the display sleeps.
+  - The plain `cargo test` needs no terminal.
+- **Pictures for the report (R-11):** `cargo test` writes the pages with a fake terminal to
+  `target/pages/`. The check role of hansolo opens them in the Chromium from the Playwright cache,
+  without a window, and adds pictures to the report. The owner judges only the look, from a picture.
+  Chromium is not the web view of agterm, so small differences are possible.
 - **License (R-1):** `MIT OR Apache-2.0`.
 - **Mermaid:** `mermaid-rs-renderer` (crate, SVG output, no browser). Fallback: the agent writes
   inline SVG with `data-id` attributes.
@@ -188,7 +207,8 @@ Parser for the input format, page template, option cards (label, subtitle, pros,
 recommended), single and multi select, free note.
 `nitpickrs ask FILE [--timeout SECS]` (default 90 seconds). Presenter trait with one terminal presenter for agterm and ngterm.
 Tests: parser, page golden file, answer JSON, name table of both terminals.
-No test needs a terminal. R-1 builds only this step; steps 1, 2 and 4 to 7 stay open.
+No test of the plain `cargo test` needs a terminal; the live check (R-11) does.
+R-1 builds only this step; steps 1, 2 and 4 to 7 stay open.
 
 ### 4. Plan review
 Render markdown with `pulldown-cmark`. Give every block a stable id. JS: click a block or select
@@ -229,9 +249,10 @@ plan: show notes again on matching blocks.
 - **Mermaid:** a `mermaid` block shows as a normal code block until step 5.
 - **Known limit:** the queue lives only in the page. A reload of the page, for example after a theme change
   of the terminal, loses it.
-- **Open live check by the owner:** block click, text selection, send, notes at the deadline, Escape, panel height,
-  the visible bottom bar, the marker of blocks with queued notes (also on a table row) and editing a queued note
-  in agterm. The tests run without a terminal.
+- **Live check (R-11):** the live test covers block click, text selection, send, notes at the deadline, Escape,
+  earlier notes, panel height and the visible bottom bar in agterm.
+- **Open live check by the owner:** the marker of blocks with queued notes (also on a table row) and editing
+  a queued note in agterm. The live test does not cover them yet. The other tests run without a terminal.
 
 ### 5. Diagram annotation
 Render Mermaid blocks to inline SVG. Same note JS on SVG nodes and edges. Depends on step 1.
