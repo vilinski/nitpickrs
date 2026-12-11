@@ -14,4 +14,13 @@ These rules go to every role. Add the conventions of this repository at the end.
 
 ## Repository conventions
 
-(none yet)
+- The owner does not check page changes by hand.
+  A task that changes the behaviour of a page (`assets/`, `src/page.rs`, `src/review.rs`) also adds or changes a scenario in `tests/live/`, and its `verify` is `cargo test --test live -- --ignored`.
+- The live test opens its own background session in agterm.
+  No role types into, selects or closes another session of the owner.
+- The reporter puts nothing into `check` or `owner` that the live test proves, such as panel height, visible Send, answer, notes, deadline, Escape and `--notes`.
+- When a change touches the look of a page (`assets/`, `src/page.rs`, `src/review.rs`), the reporter adds one entry to `check` for each changed page in `target/pages/` (`ask.html`, `review.html`, `review-notes.html`), says what the page must show, and names its number in `agent`.
+  `cargo test` writes these files.
+  The look itself is one point in `owner` that refers to the pictures.
+- The check role opens each of these files with the browser tool at a viewport of 768 x 900, saves one picture of the full page for each entry and names it in `image`.
+  If the browser refuses a `file://` address, it serves the folder with `python3 -m http.server --bind 127.0.0.1 --directory target/pages <free port>` and stops the server afterwards.

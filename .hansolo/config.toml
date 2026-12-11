@@ -35,7 +35,8 @@ silence_secs = 300
 [verify]
 # Required for `hansolo run`. hansolo runs it after every worker session.
 # Example: "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
-command = "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
+# The live test needs a running agterm, see "Live check (R-11)" in docs/plans/20261209-nitpickrs-mvp.md.
+command = "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo test --test live -- --ignored"
 
 [plan]
 # The plan role may change only paths that start with one of these.
@@ -303,8 +304,10 @@ usage_path = "rate_limit_info.unifiedWindows"
 # The agent check of the report (area report 6d). Its shell commands follow your Claude Code
 # permission settings, as for the worker; it may change no file. Playwright MCP gives it a browser without a
 # window; the pictures go to {check_dir}. Not seen in a real run.
+# Google Chrome is not installed here, so a shell finds the newest Chromium of the Playwright cache at run time
+# and passes it with --executable-path; {check_dir} reaches the shell as $0.
 [roles.check]
-cmd = ["claude", "-p", "--model", "sonnet", "--output-format", "stream-json", "--verbose", "--json-schema", "{schema}", "--mcp-config", "{\"mcpServers\":{\"playwright\":{\"command\":\"npx\",\"args\":[\"@playwright/mcp@0.0.45\",\"--headless\",\"--isolated\",\"--output-dir\",\"{check_dir}\"]}}}", "--allowedTools", "Read", "Grep", "Glob", "mcp__playwright"]
+cmd = ["claude", "-p", "--model", "sonnet", "--output-format", "stream-json", "--verbose", "--json-schema", "{schema}", "--mcp-config", '''{"mcpServers":{"playwright":{"command":"sh","args":["-c","exec npx @playwright/mcp@0.0.45 --headless --isolated --output-dir \"$0\" --executable-path \"$(ls -d \"$HOME\"/Library/Caches/ms-playwright/chromium-*/chrome-mac*/*.app/Contents/MacOS/* | sort -V | tail -n 1)\"","{check_dir}"]}}}''', "--allowedTools", "Read", "Grep", "Glob", "mcp__playwright"]
 output = "json_lines"
 json_path = "structured_output"
 cost_path = "total_cost_usd"
