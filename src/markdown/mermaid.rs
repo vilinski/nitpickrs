@@ -4,6 +4,7 @@
 //! When the diagram renders, the block is a `<div class="code-block diagram-block">` with the
 //! cleaned SVG, and each node and edge is a block of its own below the address of the diagram.
 //! The notes of all of them go after the diagram.
+//! The text of the diagram block is its Mermaid source, so its `data-q` quotes the start of it.
 //! When the diagram does not render, the block is a code block with line numbers and keeps
 //! the address `diagram<n>`.
 
@@ -51,6 +52,9 @@ impl Renderer {
         let at = self.next_at("diagram");
         if let Ok(rendered) = diagram::render(&source, &at, self.mermaid.count) {
             self.new_block(at, "div", Some("code-block diagram-block"));
+            // The source is the text of the block, as for a code block, so that a note on the
+            // whole diagram quotes its start. The page does not show it.
+            self.plain(&source);
             self.html("<span class=\"diagram-lang\">mermaid</span>");
             self.html(&rendered.svg);
             self.end_block("div");
@@ -75,6 +79,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::is_mermaid;
+    use crate::markdown::render;
 
     #[test]
     fn the_first_word_names_mermaid() {
@@ -83,5 +88,26 @@ mod tests {
         assert!(!is_mermaid("mermaidjs"));
         assert!(!is_mermaid(""));
         assert!(!is_mermaid("rust"));
+    }
+
+    #[test]
+    fn the_diagram_block_quotes_the_start_of_its_source() {
+        let doc = render("# Plan\n\n```mermaid\nflowchart LR\n  A[Start]   -->   B[End]\n```\n");
+        let block = doc
+            .blocks
+            .iter()
+            .find(|b| b.at == "h1:Plan/diagram1")
+            .unwrap();
+        assert!(block.text.starts_with("flowchart LR"), "{}", block.text);
+        assert!(
+            doc.html.contains(
+                "<div class=\"code-block diagram-block\" data-at=\"h1:Plan/diagram1\" \
+                 data-q=\"flowchart LR A[Start] --&gt; B[End]\" tabindex=\"0\">"
+            ),
+            "{}",
+            doc.html
+        );
+        // The source is no visible text: the block has the label and the SVG only.
+        assert!(!doc.html.contains(">flowchart LR"), "{}", doc.html);
     }
 }

@@ -94,7 +94,7 @@ fn fixture_texts() {
         text("h2:Rollout/quote1"),
         "Quoted text item in a quote second item"
     );
-    assert_eq!(text("h2:Rollout/diagram1"), "");
+    assert_eq!(text("h2:Rollout/diagram1"), "graph TD A --> B");
     assert_eq!(text("h2:Rollout/diagram1/node:A"), "A");
     assert_eq!(text("h2:Rollout/diagram1/edge:A->B"), "A -> B");
     assert_eq!(text("h2:Rollout/code2"), "indented code");
@@ -115,9 +115,9 @@ fn fixture_html_of_every_block_kind() {
         "<ol><li data-at=\"h2:Rollout/li7\"",
         "<blockquote data-at=\"h2:Rollout/quote1\" data-q=\"Quoted text item in a quote second item\" tabindex=\"0\"><p>Quoted text</p><ul><li>item in a quote</li><li>second item</li></ul></blockquote>",
         // a mermaid block is a diagram with an inline SVG
-        "<div class=\"code-block diagram-block\" data-at=\"h2:Rollout/diagram1\" tabindex=\"0\"><span class=\"diagram-lang\">mermaid</span><svg ",
+        "<div class=\"code-block diagram-block\" data-at=\"h2:Rollout/diagram1\" data-q=\"graph TD A --&gt; B\" tabindex=\"0\"><span class=\"diagram-lang\">mermaid</span><svg ",
         "<g class=\"edge\" data-at=\"h2:Rollout/diagram1/edge:A-&gt;B\" data-q=\"A -&gt; B\">",
-        "<rect class=\"node-hit\" ",
+        "<g class=\"node\" data-at=\"h2:Rollout/diagram1/node:A\" data-q=\"A\">",
         "<pre data-at=\"h2:Rollout/code2\" data-q=\"indented code\" tabindex=\"0\"><code><span class=\"code-line\">indented code\n</span></code></pre>",
         "<p class=\"raw\" data-at=\"h2:Rollout/p2\" data-q=\"&lt;div&gt;raw block&lt;/div&gt;\" tabindex=\"0\">&lt;div&gt;raw block&lt;/div&gt;",
         "<code>inline code</code>, <strong>strong</strong> and <em>emphasis</em>",

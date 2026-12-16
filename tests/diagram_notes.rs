@@ -149,3 +149,46 @@ fn the_notes_of_nodes_and_edges_go_after_the_diagram() {
     assert_eq!(first, svg_end + "</svg></div>".len());
     assert_eq!(html.matches("<aside class=\"earlier\">").count(), 2);
 }
+
+/// A note on the whole diagram quotes the start of its source, as on a code block.
+/// The page takes the quote from `data-q`. After a rename of the heading the address is gone,
+/// and the note finds the diagram block by its quote.
+#[test]
+fn a_whole_diagram_note_finds_its_block_after_a_heading_rename() {
+    let before = plan(&BEFORE);
+    let mark = format!("data-at=\"{BLOCK}\" data-q=\"");
+    let Some(i) = before.html.find(&mark) else {
+        panic!("no data-q on the diagram block in {}", before.html);
+    };
+    let quote = &before.html[i + mark.len()..];
+    let quote = &quote[..quote.find('"').unwrap_or(0)];
+    assert_eq!(
+        quote,
+        "flowchart LR API[API server] --&gt; Cache[(Cache)] Cache --&gt; DB[Database]"
+    );
+
+    let renamed = render(&before_source().replace("## Design", "## Architecture"));
+    let n = Note {
+        at: BLOCK.to_owned(),
+        quote: Some(quote.replace("&gt;", ">")),
+        note: "remark".to_owned(),
+    };
+    let p = place(&renamed, vec![n]).remove(0);
+    let at = p.block.map(|i| renamed.blocks[i].at.clone());
+    assert_eq!(
+        (at.as_deref(), p.changed),
+        (Some("h2:Architecture/diagram1"), false)
+    );
+}
+
+/// The source of [`plan`] with [`BEFORE`].
+fn before_source() -> String {
+    format!(
+        "# Plan\n\n## Design\n\n```mermaid\nflowchart LR\n{}\n```\n\nThe cache sits in front of the database.\n",
+        BEFORE
+            .iter()
+            .map(|l| format!("    {l}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    )
+}

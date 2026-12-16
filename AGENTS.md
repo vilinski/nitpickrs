@@ -16,7 +16,7 @@ The page opens in the overlay of the terminal agterm or ngterm, and the result c
 | `src/main.rs` | The command line and the exit codes |
 | `src/question.rs`, `src/page.rs` | The input format of `ask` and its page |
 | `src/markdown.rs`, `src/earlier.rs`, `src/review.rs` | The markdown renderer with block addresses, the earlier notes and the review page |
-| `src/markdown/mermaid.rs`, `src/diagram.rs`, `src/diagram/address.rs`, `src/diagram/clean.rs`, `src/diagram/theme.rs` | Mermaid blocks: the render to an inline SVG, the addresses of nodes and edges, the cleaner of the SVG and the colors of the design |
+| `src/markdown/mermaid.rs`, `src/diagram.rs`, `src/diagram/address.rs`, `src/diagram/clean.rs`, `src/diagram/shape.rs`, `src/diagram/theme.rs` | Mermaid blocks: the render to an inline SVG, the addresses of nodes and edges, the cleaner of the SVG, the shapes of the nodes and the colors of the design |
 | `src/presenter.rs` | The calls to `agtermctl` and `ngtermctl` |
 | `src/flow.rs`, `src/answer.rs` | The wait for the answer and the output JSON |
 | `assets/` | The scripts and styles of the pages. They are built into the program |

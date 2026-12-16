@@ -29,6 +29,21 @@ pub fn node(block: &str, id: &str) -> Option<String> {
     (name != STATE_END).then(|| format!("{block}/node:{name}"))
 }
 
+/// Tells if an address is a node or an edge of a diagram.
+#[must_use]
+pub fn is_part(at: &str) -> bool {
+    at.rsplit_once('/')
+        .is_some_and(|(_, last)| last.starts_with("node:") || last.starts_with("edge:"))
+}
+
+/// Tells if an address is a whole diagram block, for example `h2:Design/diagram1`.
+#[must_use]
+pub fn is_diagram(at: &str) -> bool {
+    let last = at.rsplit_once('/').map_or(at, |(_, last)| last);
+    last.strip_prefix("diagram")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Counts the edges of each pair and gives each edge its address.
 #[derive(Debug, Default)]
 pub struct Edges {
@@ -63,6 +78,20 @@ mod tests {
         assert_eq!(name("Idle"), "Idle");
         assert_eq!(node("d", "__start_root__"), None);
         assert_eq!(node("d", "Idle").as_deref(), Some("d/node:Idle"));
+    }
+
+    #[test]
+    fn nodes_and_edges_are_parts() {
+        assert!(is_part("h2:Design/diagram1/node:A"));
+        assert!(is_part("diagram1/edge:A->B#2"));
+        assert!(!is_part("h2:Design/diagram1"));
+        assert!(!is_part("node:A"));
+        assert!(!is_part("h2:Design/p1"));
+        assert!(is_diagram("h2:Design/diagram1"));
+        assert!(is_diagram("diagram12"));
+        assert!(!is_diagram("h2:Design/diagram1/node:A"));
+        assert!(!is_diagram("h2:Design/diagrams"));
+        assert!(!is_diagram("h2:Design/p1"));
     }
 
     #[test]

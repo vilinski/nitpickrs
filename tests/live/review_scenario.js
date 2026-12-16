@@ -8,7 +8,7 @@
 // layout of the page, but it does not prove the behaviour of a real mouse or a real keyboard.
 (function () {
   "use strict";
-  // notes, long, deadline, escape, earlier, idle, typing, blocks, edit, look: see MODES.
+  // notes, long, deadline, escape, earlier, idle, typing, blocks, edit, look, diagram: see MODES.
   const MODE = "__MODE__";
   const { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit } = npLive;
   const STEP_WAIT_MS = 4000;
@@ -430,6 +430,34 @@
     $("send").click();
   }
 
+  // The real hit test of the web view on a diamond node: its center picks the node,
+  // a corner of its box (outside the diamond) picks the whole diagram.
+  async function modeDiagram() {
+    await waitForSettled();
+    const node = block("h2:Flow/diagram1/node:A");
+    node.scrollIntoView({ block: "center" });
+    await sleep(200);
+    const r = node.querySelector("polygon").getBoundingClientRect();
+    expect(r.width > 10 && r.height > 10, "the diamond has the size " + r.width + "x" + r.height);
+    const center = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const corner = document.elementFromPoint(r.left + 2, r.top + 2);
+    const atOf = function (el) {
+      const b = el && el.closest("[data-at]");
+      return b ? b.getAttribute("data-at") : "none";
+    };
+    expect(atOf(center) === "h2:Flow/diagram1/node:A", "the center picks " + atOf(center));
+    expect(atOf(corner) === "h2:Flow/diagram1", "the corner of the box picks " + atOf(corner));
+    for (const el of [center, corner]) {
+      window.getSelection().removeAllRanges();
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+      await until("the card of " + atOf(el) + " opens", function () { return !$("card").hidden; });
+      writeNote("note " + atOf(el));
+      $("card-add").click();
+    }
+    expect($("queue").children.length === 2, "the queue has not two rows");
+    $("send").click();
+  }
+
   const MODES = {
     look: modeLook,
     notes: modeNotes,
@@ -441,6 +469,7 @@
     typing: modeTyping,
     blocks: modeBlocks,
     edit: modeEdit,
+    diagram: modeDiagram,
   };
 
   // Report a failed step as a note, so that the test shows the reason.

@@ -90,7 +90,11 @@ fn all_three_types_give_each_node_and_edge_an_address() {
         ]
     );
     // The quote of a node is its label; an edge has its label or `<from> -> <to>`.
-    assert_eq!(text(&doc, "h2:Design/diagram1"), "");
+    // The whole diagram has its source as text.
+    assert_eq!(
+        text(&doc, "h2:Design/diagram1"),
+        "flowchart LR API[API server] --> Cache[(Cache)] API --> DB[Database] API --> Cache Cache -->|miss| DB"
+    );
     assert_eq!(text(&doc, "h2:Design/diagram1/node:API"), "API server");
     assert_eq!(
         text(&doc, "h2:Design/diagram1/edge:API->Cache#2"),
@@ -132,8 +136,11 @@ fn all_three_types_give_each_node_and_edge_an_address() {
         "h2:Review flow/diagram1",
         "h2:States/diagram1",
     ] {
+        // The quote is the first 80 characters of the source.
+        let q: String = text(&doc, at).chars().take(80).collect();
+        let q = q.replace('>', "&gt;");
         assert!(doc.html.contains(&format!(
-            "<div class=\"code-block diagram-block\" data-at=\"{at}\" tabindex=\"0\">\
+            "<div class=\"code-block diagram-block\" data-at=\"{at}\" data-q=\"{q}\" tabindex=\"0\">\
              <span class=\"diagram-lang\">mermaid</span><svg "
         )));
     }

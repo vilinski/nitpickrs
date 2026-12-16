@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 use crate::answer::Note;
+use crate::diagram::address::{is_diagram, is_part};
 use crate::markdown::{Document, collapse};
 
 /// The file of an earlier run cannot be used.
@@ -67,6 +68,9 @@ pub struct Placed {
 /// Rule 4 finds a diagram node after its Mermaid id changed: the edges of the node contain its
 /// label too, but only the node has the label as its whole text.
 ///
+/// A note on a node or an edge does not look for its quote in a whole diagram block.
+/// The text of a whole diagram is its source and contains each label too.
+///
 /// A note without a quote, or with a blank one, goes to the block with its address, or to no block.
 #[must_use]
 pub fn place(doc: &Document, notes: Vec<Note>) -> Vec<Placed> {
@@ -94,7 +98,12 @@ fn find(doc: &Document, index: &TextIndex, note: &Note) -> (Option<usize>, bool)
     else {
         return (same_at, false);
     };
-    let hits = index.blocks_with(&quote);
+    let part = is_part(&note.at);
+    let hits: Vec<usize> = index
+        .blocks_with(&quote)
+        .into_iter()
+        .filter(|&i| !part || doc.blocks.get(i).is_some_and(|b| !is_diagram(&b.at)))
+        .collect();
     if let Some(i) = same_at.filter(|i| hits.contains(i)) {
         return (Some(i), false);
     }
@@ -284,6 +293,24 @@ mod tests {
         assert_eq!(
             one(&d, note("diagram1/node:Cache", Some("Cache"))),
             (Some(1), false)
+        );
+    }
+
+    #[test]
+    fn a_node_note_does_not_go_to_the_source_of_the_whole_diagram() {
+        let d = doc(&[
+            ("diagram1", "flowchart LR API --> Cache[(Store)]"),
+            ("diagram1/node:API", "API"),
+            ("diagram1/node:Cache", "Store"),
+            ("diagram1/edge:API->Cache", "API -> Store"),
+        ]);
+        assert_eq!(
+            one(&d, note("diagram1/node:Old", Some("Cache"))),
+            (None, false)
+        );
+        assert_eq!(
+            one(&d, note("x", Some("flowchart LR API"))),
+            (Some(0), false)
         );
     }
 
