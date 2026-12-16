@@ -1,0 +1,8 @@
+flowchart TD
+    Draft[Draft idea] --> Start
+    Start[Plan written] --> Review{Human review}
+    Review -->|notes| Fix[Agent rewrites plan]
+    Review -->|ok| Build[Build step]
+    Fix --> Review
+    Build --> Test[Run tests]
+    Build --> Test

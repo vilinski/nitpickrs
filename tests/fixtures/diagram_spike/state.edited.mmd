@@ -1,0 +1,8 @@
+stateDiagram-v2
+    Loading --> Waiting: start
+    [*] --> Waiting
+    Waiting --> Open: overlay shown
+    Open --> Idle: no activity
+    Open --> Sent: send
+    Sent --> [*]
+    Idle --> [*]

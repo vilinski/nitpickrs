@@ -216,6 +216,58 @@ Render a flowchart, sequence and state diagram with `mermaid-rs-renderer`. Check
 edges carry stable ids or labels in the SVG. If not, map nodes by label text, or patch the
 crate output. Result decides how diagram annotation works.
 
+Status: done (mermaid#01, 2026-12-16).
+The test is `tests/diagram_spike.rs`; the fixtures and its expected lines are in `tests/fixtures/diagram_spike/`.
+The design reference is `docs/design/review-diagram.html`.
+
+Each type has an edited copy: a new node and a new edge above the others, 1 changed label and 2 reordered lines.
+The keys below come from `parse_mermaid`; each key starts with `code1/`.
+
+| Type | Keys before the edit | Keys after the edit |
+|---|---|---|
+| flowchart | `node:Build node:Fix node:Review node:Start node:Test`, `edge:Start->Review edge:Review->Fix edge:Fix->Review edge:Review->Build edge:Build->Test edge:Build->Test#2` | `node:Build node:Draft node:Fix node:Review node:Start node:Test`, `edge:Draft->Start edge:Start->Review edge:Review->Fix edge:Review->Build edge:Fix->Review edge:Build->Test edge:Build->Test#2` |
+| sequence | `node:Agent node:Nitpick node:Term`, `edge:Agent->Nitpick edge:Nitpick->Term edge:Term->Nitpick edge:Nitpick->Agent edge:Agent->Nitpick#2` | `node:Agent node:Nitpick node:Term node:User`, `edge:User->Agent edge:Agent->Nitpick edge:Nitpick->Term edge:Nitpick->Agent edge:Term->Nitpick edge:Agent->Nitpick#2` |
+| state | `node:Idle node:Open node:Sent node:Waiting`, `edge:[*]->Waiting edge:Waiting->Open edge:Open->Sent edge:Open->Idle edge:Sent->[*] edge:Idle->[*]` | `node:Idle node:Loading node:Open node:Sent node:Waiting`, `edge:Loading->Waiting edge:[*]->Waiting edge:Waiting->Open edge:Open->Idle edge:Open->Sent edge:Sent->[*] edge:Idle->[*]` |
+
+Result of each way: how many unchanged nodes and edges keep their key after the edit.
+
+| Type | 1. Crate ids in the SVG | 2. Label text | 3. Patch from `parse_mermaid` and `layout` |
+|---|---|---|---|
+| flowchart | fail: nodes 0/4, edges 1/6 | fail: nodes 4/4, edges 2/6 | pass: nodes 4/4, edges 6/6 |
+| sequence | fail: nodes 0/3, edges 1/4 | pass: nodes 3/3, edges 4/4 | pass: nodes 3/3, edges 4/4 |
+| state | fail: nodes 0/4, edges 1/5 | fail: nodes 4/4, edges 2/5 | pass: nodes 4/4, edges 5/5 |
+
+Way 1 fails: a node has no id and no group in the SVG.
+An edge has `id="edge-N"`, and N is its position in the edge list, so a new edge above shifts all ids.
+Way 2 fails: an edge without a label has no text, and 2 items with the same label cannot be told apart.
+It passes on the sequence fixture only because each message there has a label.
+Way 3 passes in all 3 types.
+
+Chosen way: patch (way 3).
+The edge order of `parse_mermaid` is the order of `layout.edges` and the N of `edge-N` in the SVG; the test asserts this.
+The renderer adds `data-key` to each `<path id="edge-N">`.
+For each node, the renderer adds a transparent `<rect data-key>` from the `layout.nodes` geometry, because the crate draws nodes without an id or a group.
+The test asserts that the layout coordinates are the SVG coordinates.
+Limit: when 2 edges of the same pair change their order, their `#n` keys change places too.
+Limit: a sequence diagram draws each participant twice, at the top and at the bottom; the patch must cover both boxes.
+Limit: a state diagram has `[*]` as the node ids `__start_*` and `__end_*`; the key uses `[*]`, and `[*]` gets no node key.
+
+SVG elements and attributes that the crate writes (`tests/fixtures/diagram_spike/expected.txt`):
+`circle`, `defs`, `g` (class, data-edge-id, data-label-kind, transform), `line`, `marker`, `path` (class, d, data-edge-id, id, marker-end, stroke attributes), `polygon`, `rect` (class, data-edge-id, data-label-kind, geometry, fill and stroke attributes), `svg` (height, viewBox, width, xmlns), `text` (fill, font-family, font-size, text-anchor, x, y) and `tspan` (dy, x).
+
+License: MIT ("Copyright (c) 2026 mermaid-rs-renderer contributors"), mermaid-rs-renderer 0.3.1.
+
+`cargo tree` with `default-features = false`: mermaid-rs-renderer 0.3.1 pulls in anyhow, fontdb (log, memmap2, libc, slotmap, tinyvec, ttf-parser, core_maths, libm), json5 (ucd-trie), once_cell, regex (aho-corasick, memchr, regex-automata, regex-syntax), serde, serde_json and thiserror.
+New to nitpickrs: anyhow, fontdb, log, memmap2, libc, slotmap, tinyvec, ttf-parser, core_maths, libm, json5, ucd-trie, once_cell, regex, aho-corasick, regex-automata and regex-syntax.
+
+Files written: layout and render write a font cache, the parser writes nothing.
+With an empty `HOME` and `XDG_CACHE_HOME`, the crate writes `$XDG_CACHE_HOME/mmdr/font-cache/<hash>.font` (773236 bytes, a copy of 1 system font) and `<hash>.meta` (1 byte).
+Without `XDG_CACHE_HOME`, it writes the same files under `$HOME/.cache`.
+It writes nothing else in `HOME`.
+
+Release binary: 1,695,760 bytes before, 6,468,288 bytes after (+4.77 MB).
+The size after comes from a temporary copy where the crate is a normal dependency and `main()` renders 1 diagram; the copy is not committed.
+
 ### 2. Spike: overlay round trip
 Open a static HTML page with `agtermctl` or `ngtermctl session overlay open --html --js --block`.
 Submit a JSON value with `agterm.request` or `ngterm.request('session.overlay.submit', ...)`.

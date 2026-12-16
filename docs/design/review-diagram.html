@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>plan.md - Diagram review states</title>
+<!--
+  Design reference for a Mermaid diagram in the review page.
+  It copies the block, code block and note card styles of review-page.html.
+  The diagram is the flowchart fixture of tests/diagram_spike.rs, rendered by mermaid-rs-renderer 0.3.1 and recolored.
+  Each element with data-state shows 1 state: plain, hover, card-node, card-edge and dot.
+-->
+<style>
+  :root {
+    --bg-page: #080809;
+    --bg-surface: #232325;
+    --bg-hover: #2c2c2e;
+    --bg-btn: #252527;
+    --bg-selection: #505054;
+
+    --border-bar: #262628;
+    --border-form: #28282a;
+
+    --ink-primary: #d4d4d5;
+    --ink-note: #d0d0d1;
+    --ink-table: #cccccc;
+    --ink-heading: #dddddd;
+    --ink-bright: #eeeeee;
+    --ink-body-muted: #939395;
+    --ink-action: #77777b;
+    --ink-marker-noted: #7a7a7d;
+    --ink-placeholder: #88888b;
+    --ink-icon: #47474b;
+
+    --code-text: #c4bfd8;
+
+    --accent: #56c5c7;
+    --accent-rule: #52bac0;
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    background: var(--bg-page);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 22px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    background: #040405;
+  }
+
+  .panel {
+    width: 100%;
+    max-width: 768px;
+    min-height: 100vh;
+    background: var(--bg-page);
+    border-left: 1px solid var(--border-bar);
+    border-right: 1px solid var(--border-bar);
+  }
+
+  .plan-scroll {
+    padding: 40px 36px 48px 48px;
+  }
+
+  /* Design states: 1 per element with data-state */
+  .state + .state {
+    margin-top: 40px;
+    padding-top: 24px;
+    border-top: 1px dashed var(--border-form);
+  }
+
+  .state-label {
+    margin-bottom: 14px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--ink-action);
+  }
+
+  /* Blocks, as in review-page.html */
+  .block {
+    position: relative;
+    padding: 4px 0 4px 16px;
+    border-radius: 4px;
+  }
+
+  .block.is-noted::before {
+    content: "";
+    position: absolute;
+    left: -10px;
+    top: 4px;
+    bottom: 4px;
+    width: 2px;
+    background: var(--accent-rule);
+    border-radius: 1px;
+  }
+
+  .block-marker {
+    position: absolute;
+    left: -38px;
+    top: 6px;
+    width: 22px;
+    height: 18px;
+    border-radius: 3px;
+    border: none;
+    background: var(--bg-surface);
+    color: var(--ink-icon);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .block:hover .block-marker,
+  .block.is-hovered .block-marker {
+    background: var(--bg-hover);
+    color: var(--ink-placeholder);
+  }
+
+  .block.is-noted .block-marker {
+    background: var(--bg-hover);
+    color: var(--ink-marker-noted);
+  }
+
+  .block.is-hovered {
+    background: rgba(44, 44, 46, 0.22);
+  }
+
+  .block h2 {
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 500;
+    letter-spacing: -0.24px;
+    color: var(--ink-heading);
+    margin-bottom: 12px;
+  }
+
+  /* Code block, as in review-page.html */
+  .code-block {
+    margin-top: 16px;
+    background: var(--bg-page);
+    border: 1px solid #18181a;
+    border-radius: 5px;
+    padding: 14px 16px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 21px;
+    color: var(--code-text);
+    overflow-x: auto;
+  }
+
+  /* Diagram in a code block */
+  .diagram-block {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    padding: 20px 16px;
+  }
+
+  .diagram-block svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  .diagram-lang {
+    position: absolute;
+    top: 6px;
+    right: 10px;
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--ink-icon);
+    user-select: none;
+  }
+
+  .diagram-block rect[stroke="#47474b"],
+  .diagram-block polygon[stroke="#47474b"],
+  .diagram-block .edgePath {
+    cursor: pointer;
+    transition: fill 120ms ease, stroke 120ms ease;
+  }
+
+  .diagram-block .is-hover {
+    fill: var(--bg-hover);
+    stroke: var(--ink-placeholder);
+  }
+
+  .diagram-block .is-selected {
+    stroke: var(--accent);
+    stroke-width: 1.5px;
+  }
+
+  .diagram-block path.is-selected {
+    stroke-width: 2px;
+  }
+
+  .diagram-block path.is-selected + g polygon {
+    fill: var(--accent);
+    stroke: var(--accent);
+  }
+
+  .diagram-block .dg-dot {
+    pointer-events: none;
+  }
+
+  /* Note card, as in review-page.html */
+  .note-form {
+    margin: 16px 0 4px 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-form);
+    border-radius: 6px;
+    padding: 14px 16px;
+    font-size: 12px;
+    line-height: 19px;
+  }
+
+  .note-form-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .note-quote {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 19px;
+    color: var(--ink-body-muted);
+  }
+
+  .note-kind {
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--ink-action);
+    background: var(--bg-btn);
+    border: 1px solid var(--border-form);
+    padding: 1px 6px;
+    border-radius: 3px;
+  }
+
+  .note-quote-span {
+    font-weight: 600;
+    color: var(--ink-bright);
+    background: var(--bg-selection);
+    padding: 0 5px;
+    border-radius: 3px;
+  }
+
+  .note-textarea {
+    width: 100%;
+    min-height: 68px;
+    background: var(--bg-page);
+    border: 1px solid var(--border-form);
+    border-radius: 5px;
+    padding: 8px 10px;
+    color: var(--ink-table);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 19px;
+    resize: vertical;
+  }
+
+  .note-textarea::placeholder {
+    color: var(--ink-placeholder);
+  }
+
+  .note-form-actions {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .note-hint {
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--ink-action);
+  }
+
+  .btn-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 5px;
+    border: 1px solid var(--border-form);
+    background: var(--bg-btn);
+    color: var(--ink-note);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    line-height: 15px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .btn-add {
+    background: var(--bg-hover);
+    border-color: #36363a;
+    color: var(--ink-bright);
+  }
+</style>
+</head>
+<body>
+  <div class="panel">
+    <main class="plan-scroll">
+    <div class="state" data-state="plain">
+      <p class="state-label">plain: the diagram with no notes.</p>
+      <section class="block" data-block="Review flow">
+        <button class="block-marker" type="button" aria-label="Add note to Review flow">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/>
+          </svg>
+        </button>
+        <h2>Review flow</h2>
+        <div class="code-block diagram-block" role="region" aria-label="Mermaid flowchart: review flow">
+          <span class="diagram-lang">mermaid</span>
+          <svg xmlns="http://www.w3.org/2000/svg" width="424" height="483" role="img" aria-label="Flowchart: review flow" viewBox="0 0 423.88574 482.70792"><path class="edgePath" data-edge-id="edge-0" d="M 198.318,59.000 L 198.318,109.000" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(198.32 109.00) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath dg-edge-notes" data-edge-id="edge-1" d="M 198.786,259.123 L 198.786,268.748 Q 198.786,276.623 206.661,276.623 L 230.552,276.623 Q 240.552,276.623 240.552,286.623 L 240.552,304.708 Q 240.552,314.708 250.552,314.708 L 263.318,314.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(263.32 314.71) rotate(0.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect data-edge-id="edge-1" data-label-kind="center" x="242.45" y="277.99" width="55.68" height="28.40" rx="2" ry="2" fill="#080809" stroke="none" stroke-width="0.8"/><g class="edgeLabel" data-edge-id="edge-1" data-label-kind="center"><text x="270.29" y="295.69" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#939395"><tspan x="270.29" dy="0.00">notes</tspan></text></g><path class="edgePath" data-edge-id="edge-2" d="M 390.386,340.208 L 400.011,340.208 Q 407.886,340.208 407.886,332.333 L 407.886,210.061 Q 407.886,200.061 397.886,200.061 L 257.848,200.061" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(257.85 200.06) rotate(180.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath" data-edge-id="edge-3" d="M 197.786,258.123 L 188.161,258.123 Q 180.286,258.123 178.539,265.802 L 168.934,308.029 Q 167.187,315.708 159.312,315.708 L 149.687,315.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(149.69 315.71) rotate(180.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect data-edge-id="edge-3" data-label-kind="center" x="140.30" y="275.27" width="27.67" height="28.40" rx="2" ry="2" fill="#080809" stroke="none" stroke-width="0.8"/><g class="edgeLabel" data-edge-id="edge-3" data-label-kind="center"><text x="154.14" y="292.97" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#939395"><tspan x="154.14" dy="0.00">ok</tspan></text></g><path class="edgePath" data-edge-id="edge-4" d="M 105.024,365.708 L 105.024,415.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(105.02 415.71) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath" data-edge-id="edge-5" d="M 105.398,365.708 L 107.981,365.708 Q 110.094,365.708 110.094,367.821 L 110.094,415.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(110.09 415.71) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect x="8.00" y="314.71" width="141.69" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="78.84" y="343.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="78.84" dy="0.00">Build step</tspan></text><rect class="dg-node-fix" x="199.69" y="314.71" width="190.70" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="295.04" y="343.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="295.04" dy="0.00">Agent fixes plan</tspan></text><polygon class="dg-node-review" points="198.79,109.00 273.85,184.06 198.79,259.12 123.72,184.06" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="198.79" y="187.56" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="198.79" dy="0.00">Human review</tspan></text><rect x="118.84" y="8.00" width="158.02" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="197.85" y="37.00" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="197.85" dy="0.00">Plan written</tspan></text><rect x="53.89" y="415.71" width="133.52" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="120.65" y="444.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="120.65" dy="0.00">Run tests</tspan></text></svg>
+        </div>
+      </section>
+    </div>
+    <div class="state" data-state="hover">
+      <p class="state-label">hover: the pointer is on the node "Human review". The node lights up and the block marker shows.</p>
+      <section class="block is-hovered" data-block="Review flow">
+        <button class="block-marker" type="button" aria-label="Add note to Review flow">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/>
+          </svg>
+        </button>
+        <h2>Review flow</h2>
+        <div class="code-block diagram-block" role="region" aria-label="Mermaid flowchart: review flow">
+          <span class="diagram-lang">mermaid</span>
+          <svg xmlns="http://www.w3.org/2000/svg" width="424" height="483" role="img" aria-label="Flowchart: review flow" viewBox="0 0 423.88574 482.70792"><path class="edgePath" data-edge-id="edge-0" d="M 198.318,59.000 L 198.318,109.000" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(198.32 109.00) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath dg-edge-notes" data-edge-id="edge-1" d="M 198.786,259.123 L 198.786,268.748 Q 198.786,276.623 206.661,276.623 L 230.552,276.623 Q 240.552,276.623 240.552,286.623 L 240.552,304.708 Q 240.552,314.708 250.552,314.708 L 263.318,314.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(263.32 314.71) rotate(0.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect data-edge-id="edge-1" data-label-kind="center" x="242.45" y="277.99" width="55.68" height="28.40" rx="2" ry="2" fill="#080809" stroke="none" stroke-width="0.8"/><g class="edgeLabel" data-edge-id="edge-1" data-label-kind="center"><text x="270.29" y="295.69" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#939395"><tspan x="270.29" dy="0.00">notes</tspan></text></g><path class="edgePath" data-edge-id="edge-2" d="M 390.386,340.208 L 400.011,340.208 Q 407.886,340.208 407.886,332.333 L 407.886,210.061 Q 407.886,200.061 397.886,200.061 L 257.848,200.061" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(257.85 200.06) rotate(180.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath" data-edge-id="edge-3" d="M 197.786,258.123 L 188.161,258.123 Q 180.286,258.123 178.539,265.802 L 168.934,308.029 Q 167.187,315.708 159.312,315.708 L 149.687,315.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(149.69 315.71) rotate(180.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect data-edge-id="edge-3" data-label-kind="center" x="140.30" y="275.27" width="27.67" height="28.40" rx="2" ry="2" fill="#080809" stroke="none" stroke-width="0.8"/><g class="edgeLabel" data-edge-id="edge-3" data-label-kind="center"><text x="154.14" y="292.97" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#939395"><tspan x="154.14" dy="0.00">ok</tspan></text></g><path class="edgePath" data-edge-id="edge-4" d="M 105.024,365.708 L 105.024,415.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(105.02 415.71) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath" data-edge-id="edge-5" d="M 105.398,365.708 L 107.981,365.708 Q 110.094,365.708 110.094,367.821 L 110.094,415.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(110.09 415.71) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect x="8.00" y="314.71" width="141.69" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="78.84" y="343.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="78.84" dy="0.00">Build step</tspan></text><rect class="dg-node-fix" x="199.69" y="314.71" width="190.70" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="295.04" y="343.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="295.04" dy="0.00">Agent fixes plan</tspan></text><polygon class="dg-node-review is-hover" points="198.79,109.00 273.85,184.06 198.79,259.12 123.72,184.06" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="198.79" y="187.56" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="198.79" dy="0.00">Human review</tspan></text><rect x="118.84" y="8.00" width="158.02" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="197.85" y="37.00" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="197.85" dy="0.00">Plan written</tspan></text><rect x="53.89" y="415.71" width="133.52" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="120.65" y="444.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="120.65" dy="0.00">Run tests</tspan></text></svg>
+        </div>
+      </section>
+    </div>
+    <div class="state" data-state="card-node">
+      <p class="state-label">card-node: a click on the node "Human review" opens the note card under the diagram.</p>
+      <section class="block" data-block="Review flow">
+        <button class="block-marker" type="button" aria-label="Add note to Review flow">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/>
+          </svg>
+        </button>
+        <h2>Review flow</h2>
+        <div class="code-block diagram-block" role="region" aria-label="Mermaid flowchart: review flow">
+          <span class="diagram-lang">mermaid</span>
+          <svg xmlns="http://www.w3.org/2000/svg" width="424" height="483" role="img" aria-label="Flowchart: review flow" viewBox="0 0 423.88574 482.70792"><path class="edgePath" data-edge-id="edge-0" d="M 198.318,59.000 L 198.318,109.000" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(198.32 109.00) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath dg-edge-notes" data-edge-id="edge-1" d="M 198.786,259.123 L 198.786,268.748 Q 198.786,276.623 206.661,276.623 L 230.552,276.623 Q 240.552,276.623 240.552,286.623 L 240.552,304.708 Q 240.552,314.708 250.552,314.708 L 263.318,314.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(263.32 314.71) rotate(0.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect data-edge-id="edge-1" data-label-kind="center" x="242.45" y="277.99" width="55.68" height="28.40" rx="2" ry="2" fill="#080809" stroke="none" stroke-width="0.8"/><g class="edgeLabel" data-edge-id="edge-1" data-label-kind="center"><text x="270.29" y="295.69" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#939395"><tspan x="270.29" dy="0.00">notes</tspan></text></g><path class="edgePath" data-edge-id="edge-2" d="M 390.386,340.208 L 400.011,340.208 Q 407.886,340.208 407.886,332.333 L 407.886,210.061 Q 407.886,200.061 397.886,200.061 L 257.848,200.061" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(257.85 200.06) rotate(180.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath" data-edge-id="edge-3" d="M 197.786,258.123 L 188.161,258.123 Q 180.286,258.123 178.539,265.802 L 168.934,308.029 Q 167.187,315.708 159.312,315.708 L 149.687,315.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(149.69 315.71) rotate(180.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect data-edge-id="edge-3" data-label-kind="center" x="140.30" y="275.27" width="27.67" height="28.40" rx="2" ry="2" fill="#080809" stroke="none" stroke-width="0.8"/><g class="edgeLabel" data-edge-id="edge-3" data-label-kind="center"><text x="154.14" y="292.97" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#939395"><tspan x="154.14" dy="0.00">ok</tspan></text></g><path class="edgePath" data-edge-id="edge-4" d="M 105.024,365.708 L 105.024,415.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(105.02 415.71) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath" data-edge-id="edge-5" d="M 105.398,365.708 L 107.981,365.708 Q 110.094,365.708 110.094,367.821 L 110.094,415.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(110.09 415.71) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect x="8.00" y="314.71" width="141.69" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="78.84" y="343.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="78.84" dy="0.00">Build step</tspan></text><rect class="dg-node-fix" x="199.69" y="314.71" width="190.70" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="295.04" y="343.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="295.04" dy="0.00">Agent fixes plan</tspan></text><polygon class="dg-node-review is-selected" points="198.79,109.00 273.85,184.06 198.79,259.12 123.72,184.06" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="198.79" y="187.56" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="198.79" dy="0.00">Human review</tspan></text><rect x="118.84" y="8.00" width="158.02" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="197.85" y="37.00" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="197.85" dy="0.00">Plan written</tspan></text><rect x="53.89" y="415.71" width="133.52" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="120.65" y="444.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="120.65" dy="0.00">Run tests</tspan></text></svg>
+        </div>
+        <div class="note-form" role="dialog" aria-label="Add note for Human review">
+          <div class="note-form-header">
+            <span class="note-quote">
+              <span>Review flow</span>
+              <span>·</span>
+              <span class="note-kind">node</span>
+              <span class="note-quote-span">Human review</span>
+            </span>
+          </div>
+          <textarea class="note-textarea" placeholder="Write a note on Human review…" aria-label="Note text"></textarea>
+          <div class="note-form-actions">
+            <span class="note-hint">⌘↵ to add</span>
+            <div class="btn-group">
+              <button class="btn" type="button">Cancel</button>
+              <button class="btn btn-add" type="button">Add note</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="state" data-state="card-edge">
+      <p class="state-label">card-edge: a click on the edge "Human review" to "Agent fixes plan" opens the note card for the edge.</p>
+      <section class="block" data-block="Review flow">
+        <button class="block-marker" type="button" aria-label="Add note to Review flow">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/>
+          </svg>
+        </button>
+        <h2>Review flow</h2>
+        <div class="code-block diagram-block" role="region" aria-label="Mermaid flowchart: review flow">
+          <span class="diagram-lang">mermaid</span>
+          <svg xmlns="http://www.w3.org/2000/svg" width="424" height="483" role="img" aria-label="Flowchart: review flow" viewBox="0 0 423.88574 482.70792"><path class="edgePath" data-edge-id="edge-0" d="M 198.318,59.000 L 198.318,109.000" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(198.32 109.00) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath dg-edge-notes is-selected" data-edge-id="edge-1" d="M 198.786,259.123 L 198.786,268.748 Q 198.786,276.623 206.661,276.623 L 230.552,276.623 Q 240.552,276.623 240.552,286.623 L 240.552,304.708 Q 240.552,314.708 250.552,314.708 L 263.318,314.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(263.32 314.71) rotate(0.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect data-edge-id="edge-1" data-label-kind="center" x="242.45" y="277.99" width="55.68" height="28.40" rx="2" ry="2" fill="#080809" stroke="none" stroke-width="0.8"/><g class="edgeLabel" data-edge-id="edge-1" data-label-kind="center"><text x="270.29" y="295.69" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#939395"><tspan x="270.29" dy="0.00">notes</tspan></text></g><path class="edgePath" data-edge-id="edge-2" d="M 390.386,340.208 L 400.011,340.208 Q 407.886,340.208 407.886,332.333 L 407.886,210.061 Q 407.886,200.061 397.886,200.061 L 257.848,200.061" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(257.85 200.06) rotate(180.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath" data-edge-id="edge-3" d="M 197.786,258.123 L 188.161,258.123 Q 180.286,258.123 178.539,265.802 L 168.934,308.029 Q 167.187,315.708 159.312,315.708 L 149.687,315.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(149.69 315.71) rotate(180.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect data-edge-id="edge-3" data-label-kind="center" x="140.30" y="275.27" width="27.67" height="28.40" rx="2" ry="2" fill="#080809" stroke="none" stroke-width="0.8"/><g class="edgeLabel" data-edge-id="edge-3" data-label-kind="center"><text x="154.14" y="292.97" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#939395"><tspan x="154.14" dy="0.00">ok</tspan></text></g><path class="edgePath" data-edge-id="edge-4" d="M 105.024,365.708 L 105.024,415.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(105.02 415.71) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath" data-edge-id="edge-5" d="M 105.398,365.708 L 107.981,365.708 Q 110.094,365.708 110.094,367.821 L 110.094,415.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(110.09 415.71) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect x="8.00" y="314.71" width="141.69" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="78.84" y="343.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="78.84" dy="0.00">Build step</tspan></text><rect class="dg-node-fix" x="199.69" y="314.71" width="190.70" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="295.04" y="343.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="295.04" dy="0.00">Agent fixes plan</tspan></text><polygon class="dg-node-review" points="198.79,109.00 273.85,184.06 198.79,259.12 123.72,184.06" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="198.79" y="187.56" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="198.79" dy="0.00">Human review</tspan></text><rect x="118.84" y="8.00" width="158.02" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="197.85" y="37.00" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="197.85" dy="0.00">Plan written</tspan></text><rect x="53.89" y="415.71" width="133.52" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="120.65" y="444.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="120.65" dy="0.00">Run tests</tspan></text></svg>
+        </div>
+        <div class="note-form" role="dialog" aria-label="Add note for Human review → Agent fixes plan">
+          <div class="note-form-header">
+            <span class="note-quote">
+              <span>Review flow</span>
+              <span>·</span>
+              <span class="note-kind">edge</span>
+              <span class="note-quote-span">Human review → Agent fixes plan</span>
+            </span>
+          </div>
+          <textarea class="note-textarea" placeholder="Write a note on Human review → Agent fixes plan…" aria-label="Note text"></textarea>
+          <div class="note-form-actions">
+            <span class="note-hint">⌘↵ to add</span>
+            <div class="btn-group">
+              <button class="btn" type="button">Cancel</button>
+              <button class="btn btn-add" type="button">Add note</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="state" data-state="dot">
+      <p class="state-label">dot: the block has notes on the node "Agent fixes plan" and on the edge "Plan written" to "Human review".</p>
+      <section class="block is-noted" data-block="Review flow">
+        <button class="block-marker" type="button" aria-label="Add note to Review flow">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/>
+          </svg>
+        </button>
+        <h2>Review flow</h2>
+        <div class="code-block diagram-block" role="region" aria-label="Mermaid flowchart: review flow">
+          <span class="diagram-lang">mermaid</span>
+          <svg xmlns="http://www.w3.org/2000/svg" width="424" height="483" role="img" aria-label="Flowchart: review flow" viewBox="0 0 423.88574 482.70792"><path class="edgePath" data-edge-id="edge-0" d="M 198.318,59.000 L 198.318,109.000" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(198.32 109.00) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath dg-edge-notes" data-edge-id="edge-1" d="M 198.786,259.123 L 198.786,268.748 Q 198.786,276.623 206.661,276.623 L 230.552,276.623 Q 240.552,276.623 240.552,286.623 L 240.552,304.708 Q 240.552,314.708 250.552,314.708 L 263.318,314.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(263.32 314.71) rotate(0.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect data-edge-id="edge-1" data-label-kind="center" x="242.45" y="277.99" width="55.68" height="28.40" rx="2" ry="2" fill="#080809" stroke="none" stroke-width="0.8"/><g class="edgeLabel" data-edge-id="edge-1" data-label-kind="center"><text x="270.29" y="295.69" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#939395"><tspan x="270.29" dy="0.00">notes</tspan></text></g><path class="edgePath" data-edge-id="edge-2" d="M 390.386,340.208 L 400.011,340.208 Q 407.886,340.208 407.886,332.333 L 407.886,210.061 Q 407.886,200.061 397.886,200.061 L 257.848,200.061" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(257.85 200.06) rotate(180.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath" data-edge-id="edge-3" d="M 197.786,258.123 L 188.161,258.123 Q 180.286,258.123 178.539,265.802 L 168.934,308.029 Q 167.187,315.708 159.312,315.708 L 149.687,315.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(149.69 315.71) rotate(180.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect data-edge-id="edge-3" data-label-kind="center" x="140.30" y="275.27" width="27.67" height="28.40" rx="2" ry="2" fill="#080809" stroke="none" stroke-width="0.8"/><g class="edgeLabel" data-edge-id="edge-3" data-label-kind="center"><text x="154.14" y="292.97" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#939395"><tspan x="154.14" dy="0.00">ok</tspan></text></g><path class="edgePath" data-edge-id="edge-4" d="M 105.024,365.708 L 105.024,415.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(105.02 415.71) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><path class="edgePath" data-edge-id="edge-5" d="M 105.398,365.708 L 107.981,365.708 Q 110.094,365.708 110.094,367.821 L 110.094,415.708" fill="none" stroke="#77777b" stroke-width="2"    stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(110.09 415.71) rotate(90.00)"><polygon points="0,0 -7.50,3.90 -7.50,-3.90" fill="#77777b" stroke="#77777b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g><rect x="8.00" y="314.71" width="141.69" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="78.84" y="343.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="78.84" dy="0.00">Build step</tspan></text><rect class="dg-node-fix" x="199.69" y="314.71" width="190.70" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="295.04" y="343.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="295.04" dy="0.00">Agent fixes plan</tspan></text><polygon class="dg-node-review" points="198.79,109.00 273.85,184.06 198.79,259.12 123.72,184.06" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="198.79" y="187.56" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="198.79" dy="0.00">Human review</tspan></text><rect x="118.84" y="8.00" width="158.02" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="197.85" y="37.00" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="197.85" dy="0.00">Plan written</tspan></text><rect x="53.89" y="415.71" width="133.52" height="51.00" rx="3" ry="3" fill="#232325" stroke="#47474b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/><text x="120.65" y="444.71" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#d4d4d5"><tspan x="120.65" dy="0.00">Run tests</tspan></text><circle class="dg-dot" cx="390.39" cy="314.71" r="4" fill="#56c5c7"/><circle class="dg-dot" cx="198.32" cy="84.00" r="4" fill="#56c5c7"/></svg>
+        </div>
+      </section>
+    </div>
+    </main>
+  </div>
+</body>
+</html>
