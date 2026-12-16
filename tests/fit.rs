@@ -3,6 +3,8 @@
 //! The cases are in `fit_harness.js`. They need Node.js in PATH:
 //! the test fails without it.
 
+mod common;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -25,4 +27,9 @@ fn page_script_sizes_the_panel_by_the_zoom() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+#[test]
+fn panel_fit_test_fails_without_node() {
+    common::assert_fails_without_node("page_script_sizes_the_panel_by_the_zoom");
 }
