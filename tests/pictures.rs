@@ -266,3 +266,63 @@ fn review_page_with_earlier_notes_has_the_fake_terminal() {
     assert!(file.contains("Earlier notes without a matching block"));
     assert!(file.contains("Where did it go?"));
 }
+
+/// A small script at the end of `review-diagram.html`. It queues a note on a node and on an edge,
+/// so the picture shows their dots, and it opens the card of a second node.
+const DIAGRAM_SCRIPT: &str = "<script>\n\
+/* picture: diagram */\n\
+(function () {\n\
+  var $ = function (id) { return document.getElementById(id); };\n\
+  var at = function (a) { return document.querySelector('[data-at=\"' + a + '\"]'); };\n\
+  var type = function (text) {\n\
+    $('card-note').value = text;\n\
+    $('card-note').dispatchEvent(new Event('input', { bubbles: true }));\n\
+  };\n\
+  var up = function (el) { el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); };\n\
+  var step = [\n\
+    function () { up(at('h2:Flow/diagram1/node:Review')); },\n\
+    function () { type('Who reviews the plan?'); $('card-add').click(); },\n\
+    function () { up(at('h2:Flow/diagram1/edge:Review->Fix')); },\n\
+    function () { type('Are all notes fixed?'); $('card-add').click(); },\n\
+    function () { up(at('h2:Flow/diagram1/node:Fix')); },\n\
+    function () { type('Fix in place, or in a new plan?'); window.scrollTo(0, 0); }\n\
+  ];\n\
+  step.forEach(function (fn, i) { setTimeout(fn, 400 * (i + 1)); });\n\
+})();\n\
+</script>\n";
+
+#[test]
+fn review_diagram_page_has_dots_and_earlier_notes() {
+    let doc = markdown::render(&fixture("live-diagram.md"));
+    let placed = place(
+        &doc,
+        vec![
+            note(
+                "h2:Flow/diagram1/node:Draft",
+                Some("Write plan"),
+                "Who writes it?",
+            ),
+            note(
+                "h2:Flow/diagram1/node:Fix",
+                Some("Fix the plan"),
+                "Fix what?",
+            ),
+        ],
+    );
+    let html = review::render("Plan", &doc, &placed, TIMEOUT_SECS, IDLE_SECS);
+    let html = html.replacen("</body>", &format!("{DIAGRAM_SCRIPT}</body>"), 1);
+    let file = write_page("review-diagram.html", &html);
+    assert_fake_terminal_first("review-diagram.html", &file);
+    for address in [
+        "h2:Flow/diagram1",
+        "h2:Flow/diagram1/node:Review",
+        "h2:Flow/diagram1/edge:Review-&gt;Fix",
+    ] {
+        assert!(
+            file.contains(&format!("data-at=\"{address}\"")),
+            "{address}"
+        );
+    }
+    assert_eq!(file.matches("<aside class=\"earlier\">").count(), 2);
+    assert_eq!(file.matches("text changed").count(), 1);
+}

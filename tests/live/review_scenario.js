@@ -8,7 +8,7 @@
 // layout of the page, but it does not prove the behaviour of a real mouse or a real keyboard.
 (function () {
   "use strict";
-  // notes, long, deadline, escape, earlier, idle, typing, blocks, edit, look: see MODES.
+  // notes, long, deadline, escape, earlier, idle, typing, blocks, edit, look, diagram: see MODES.
   const MODE = "__MODE__";
   const { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit } = npLive;
   const STEP_WAIT_MS = 4000;
@@ -430,6 +430,150 @@
     $("send").click();
   }
 
+  // ---- diagram: tests/fixtures/live-diagram.md with tests/fixtures/live-diagram-notes.json ----
+
+  const FLOW = "h2:Flow/diagram1";
+  // The fill of a node box in the renderer theme. The scenario finds a box by it, not by a class
+  // of the page script.
+  const NODE_FILL = "#232325";
+
+  function dots() { return Array.from(document.querySelectorAll("#doc svg .dot")); }
+
+  // The box of the node at this address: the shape with the node fill under the hit box.
+  function nodeBox(id) {
+    const h = block(FLOW + "/node:" + id).getBBox();
+    const box = Array.from(document.querySelectorAll('#doc svg [fill="' + NODE_FILL + '"]')).find(function (x) {
+      const b = x.getBBox();
+      const cx = b.x + b.width / 2;
+      const cy = b.y + b.height / 2;
+      return cx > h.x && cx < h.x + h.width && cy > h.y && cy < h.y + h.height;
+    });
+    if (!box) { throw new Error("no box of the node " + id); }
+    return box;
+  }
+
+  function colors(el) {
+    const c = getComputedStyle(el);
+    return { fill: c.fill, stroke: c.stroke, strokeWidth: c.strokeWidth };
+  }
+
+  // Each dot, with its fill, its radius and its distance to a place.
+  function dotAt(x, y) {
+    const d = dots().find(function (c) {
+      const b = c.getBBox();
+      return Math.hypot(b.x + b.width / 2 - x, b.y + b.height / 2 - y) <= 1.5;
+    });
+    return d ? { fill: getComputedStyle(d).fill, r: d.r.baseVal.value } : null;
+  }
+
+  function nodeCorner(id) {
+    const b = nodeBox(id).getBBox();
+    return [b.x + b.width, b.y];
+  }
+
+  function edgeMiddle(at) {
+    const p = block(at).querySelector(".edgePath");
+    const m = p.getPointAtLength(p.getTotalLength() / 2);
+    return [m.x, m.y];
+  }
+
+  function up(el) {
+    window.getSelection().removeAllRanges();
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+  }
+
+  function over(el) { el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); }
+
+  // A click on `el` opens the card with `quote`, directly below the diagram.
+  async function openAt(el, quote) {
+    up(el);
+    await until("the card of " + quote + " opens", function () {
+      return !$("card").hidden && $("card-quote").textContent === quote;
+    });
+    const dg = block(FLOW);
+    expect($("card") === dg.nextElementSibling, "the card of " + quote + " is not directly after the diagram");
+    const gap = $("card").getBoundingClientRect().top - dg.getBoundingClientRect().bottom;
+    expect(gap >= -EPS && gap <= CARD_GAP_MAX, "the card of " + quote + " is " + gap + " px below the diagram");
+  }
+
+  function queueNote(text) {
+    writeNote(text);
+    $("card-add").click();
+    expect($("card").hidden, "Add note did not close the card of " + text);
+  }
+
+  async function modeDiagram() {
+    await waitForSettled();
+    const rep = {};
+    const dg = block(FLOW);
+    const svg = dg.querySelector("svg");
+    const edge = FLOW + "/edge:Review->Fix";
+    // The earlier notes: at their nodes and at the whole diagram, below the diagram, no dot.
+    const asides = [];
+    for (let a = dg.nextElementSibling; a && a.matches("aside.earlier"); a = a.nextElementSibling) {
+      asides.push({ q: a.querySelector(".q").textContent, badge: badgeOf(a) });
+    }
+    rep.asides = asides;
+    rep.dotsStart = dots().length;
+    rep.notedStart = document.querySelectorAll(".noted").length;
+
+    // The computed colors: a plain node, a node under the pointer, the node of the open card.
+    rep.plain = colors(nodeBox("Draft"));
+    over(block(FLOW + "/node:Draft"));
+    rep.hover = colors(nodeBox("Draft"));
+    over(block("h2:Flow/p1"));
+    rep.afterHover = colors(nodeBox("Draft"));
+    await openAt(block(FLOW + "/node:Fix"), "Fix plan");
+    rep.open = colors(nodeBox("Fix"));
+    rep.dotsOpen = dots().length;
+    $("card-cancel").click();
+    rep.afterOpen = colors(nodeBox("Fix"));
+
+    // A click on a node and on the label of an edge.
+    await openAt(block(FLOW + "/node:Review"), "Review plan");
+    queueNote("node note");
+    await openAt(block(edge).parentNode.querySelector('.edgeLabel[data-at="' + edge + '"] text'), "notes");
+    queueNote("edge note");
+    rep.rows = Array.from($("queue").children).map(function (li) {
+      return [li.querySelector(".label").textContent, li.querySelector(".q").textContent];
+    });
+    const corner = nodeCorner("Review");
+    const middle = edgeMiddle(edge);
+    rep.dots = dots().length;
+    rep.nodeDot = dotAt(corner[0], corner[1]);
+    rep.edgeDot = dotAt(middle[0], middle[1]);
+
+    // Remove of the node note takes its dot away, the dot of the edge stays.
+    rowOf("node note").querySelector(".rm").click();
+    rep.removed = { dots: dots().length, node: dotAt(corner[0], corner[1]), edge: dotAt(middle[0], middle[1]) };
+
+    // A click on the dot of the edge opens its note.
+    const edgeDot = dots()[0];
+    up(edgeDot);
+    await until("the card of the edge dot opens", function () { return !$("card").hidden; });
+    rep.dotClick = { quote: $("card-quote").textContent, note: $("card-note").value };
+    $("card-cancel").click();
+
+    // The node note again, then a note on the whole diagram from the free area.
+    await openAt(block(FLOW + "/node:Review"), "Review plan");
+    queueNote("node note");
+    const free = svg.firstElementChild;
+    expect(!free.hasAttribute("data-at"), "the first shape of the diagram has an address");
+    up(free);
+    await until("the card of the whole diagram opens", function () {
+      return !$("card").hidden && dg.classList.contains("card-here");
+    });
+    rep.freeQuote = $("card-quote").textContent;
+    writeNote("whole note");
+    $("card-add").click();
+    rep.dotsWhole = dots().length;
+    rep.wholeNoted = dg.classList.contains("noted");
+
+    await openAt(block(FLOW + "/node:Draft"), "Write plan");
+    writeNote(JSON.stringify(rep));
+    $("send").click();
+  }
+
   const MODES = {
     look: modeLook,
     notes: modeNotes,
@@ -441,6 +585,7 @@
     typing: modeTyping,
     blocks: modeBlocks,
     edit: modeEdit,
+    diagram: modeDiagram,
   };
 
   // Report a failed step as a note, so that the test shows the reason.

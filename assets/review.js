@@ -54,9 +54,62 @@
 		return list;
 	}
 
-	// A block with a note in the queue has the class "noted".
+	// The elements of a diagram with the same address: an edge and its label, or the 2 boxes of a
+	// participant. The first one stands for all of them.
+	function twins(b) {
+		const svg = b.ownerSVGElement;
+		const at = b.getAttribute("data-at");
+		return svg ? [...svg.querySelectorAll("[data-at]")].filter((x) => x.getAttribute("data-at") === at) : [b];
+	}
+
+	// The shapes of a node: the transparent box of the node lies over them.
+	function shapes(b) {
+		if (!b.sh) {
+			const all = [...b.ownerSVGElement.querySelectorAll("rect,ellipse,polygon,circle,path")]
+				.filter((x) => !x.hasAttribute("data-at") && !x.closest(".edge,defs,.dot"));
+			b.sh = [];
+			twins(b).forEach((h) => {
+				const r = h.getBBox();
+				all.forEach((x) => {
+					const q = x.getBBox();
+					const cx = q.x + q.width / 2 - r.x;
+					const cy = q.y + q.height / 2 - r.y;
+					if (cx > 0 && cx < r.width && cy > 0 && cy < r.height && q.width > r.width / 2 && q.width < r.width + 2) { b.sh.push(x); }
+				});
+			});
+		}
+		return b.sh;
+	}
+
+	// Sets a class on the shapes of a node: "hov" under the pointer, "sel" for the open card.
+	function paint(b, cls, on) {
+		if (b && b.classList.contains("node-hit")) { shapes(b).forEach((x) => x.classList.toggle(cls, on)); }
+	}
+
+	function here(on) {
+		if (!open) { return; }
+		open.block.classList.toggle(HERE, on);
+		paint(open.block, "sel", on);
+	}
+
+	// A block with a note in the queue has the class "noted". A node or an edge also gets a dot:
+	// on the top right corner of the box, or at the middle of the path.
 	function mark(block) {
-		block.classList.toggle(NOTED, notes.some((e) => e.block === block));
+		const on = notes.some((e) => e.block === block);
+		block.classList.toggle(NOTED, on);
+		const svg = block.ownerSVGElement;
+		if (!svg) { return; }
+		if (block.dot) { block.dot.remove(); block.dot = null; }
+		if (!on) { return; }
+		const p = block.querySelector(".edgePath");
+		const r = p ? p.getPointAtLength(p.getTotalLength() / 2) : block.getBBox();
+		const d = document.createElementNS(svg.namespaceURI, "circle");
+		const set = { class: "dot", cx: p ? r.x : r.x + r.width, cy: r.y, r: 4, fill: "#56c5c7" };
+		Object.keys(set).forEach((k) => d.setAttribute(k, set[k]));
+		// A click on the dot acts on its node or edge.
+		d.it = block;
+		svg.appendChild(d);
+		block.dot = d;
 	}
 
 	// The started text replaces the edited note, or becomes a new one. A blank text changes nothing.
@@ -123,7 +176,7 @@
 	}
 
 	function closeCard() {
-		if (open) { open.block.classList.remove(HERE); }
+		here(false);
 		open = null;
 		card.hidden = true;
 		cardNote.value = "";
@@ -146,18 +199,20 @@
 			const wrap = block.closest(".table-wrap");
 			wrap.parentNode.insertBefore(card, wrap.nextSibling);
 		} else {
-			block.parentNode.insertBefore(card, block.nextSibling);
+			// The card of a node or an edge goes below the diagram.
+			const b = block.closest(".diagram-block") || block;
+			b.parentNode.insertBefore(card, b.nextSibling);
 		}
 	}
 
 	function openCard(block, quote) {
 		hideConfirm();
 		commit();
-		if (open) { open.block.classList.remove(HERE); }
+		here(false);
 		// The same block and quote as a queued note: the card edits that note.
 		const entry = notes.find((e) => e.block === block && (e.note.quote || "") === quote) || null;
 		open = { block: block, at: block.getAttribute("data-at"), quote: quote, entry: entry };
-		block.classList.add(HERE);
+		here(true);
 		const name = nameOf(block);
 		$("card-at").textContent = name === quote ? "" : name;
 		cardQuote.textContent = quote;
@@ -186,15 +241,33 @@
 			const el = node.nodeType === 1 ? node : node.parentElement;
 			if (!el || el.closest("#card, .earlier")) { return; }
 			const block = el.closest("[data-at]");
-			if (block) { openCard(block, text); }
-			return;
+			// A selection in a diagram counts as a click.
+			if (!el.closest("svg")) {
+				if (block) { openCard(block, text); }
+				return;
+			}
 		}
 		const block = target.closest("[data-at]");
-		if (block) { openCard(block, block.getAttribute("data-q") || ""); }
+		if (block) {
+			const b = twins(block)[0];
+			openCard(b, b.getAttribute("data-q") || "");
+		}
 	}
 
+	// The node under the pointer lights up.
+	let hov = null;
+	document.addEventListener("mouseover", (e) => {
+		const t = e.target.it || e.target;
+		const n = t.classList && t.classList.contains("node-hit") ? twins(t)[0] : null;
+		if (n !== hov) {
+			paint(hov, "hov", false);
+			paint(n, "hov", true);
+			hov = n;
+		}
+	});
+
 	doc.addEventListener("mouseup", (e) => {
-		const target = e.target;
+		const target = e.target.it || e.target;
 		if (!target.closest || target.closest("#card, .earlier, a, .block-marker")) { return; }
 		// A click clears an old selection only after the event.
 		setTimeout(() => { pick(target); }, 0);

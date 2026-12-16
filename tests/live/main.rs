@@ -9,11 +9,13 @@
 //!
 //! This file holds the `ask` tests and the status test of both commands. `review.rs` holds the
 //! `review` tests (notes, deadline, idle end, Escape, earlier notes). `review_notes.rs` holds the
-//! tests of the blocks and of editing notes. `harness.rs` is the guard.
+//! tests of the blocks and of editing notes. `review_diagram.rs` holds the tests of notes on a
+//! Mermaid diagram. `harness.rs` is the guard.
 //! `Live::spawn` gives `nitpickrs` the pane id of the test session, never the inherited one.
 
 mod harness;
 mod review;
+mod review_diagram;
 mod review_notes;
 
 use std::thread::sleep;

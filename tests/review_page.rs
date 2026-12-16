@@ -353,13 +353,27 @@ fn a_note_with_an_unknown_block_index_goes_to_the_list() {
 
 #[test]
 fn styles_and_scripts_stay_small() {
-    // The page does not contain `page.css`, so it is not in the sum.
-    let size: usize = ["review.css", "bridge.js", "review.js"]
-        .iter()
-        .map(|f| std::fs::read(root().join("assets").join(f)).expect(f).len())
-        .sum();
+    // Each asset counts, also a new one. Only `page.css` and `page.js` belong to the
+    // page of `ask` alone, so they are not in the sum.
+    let mut names = Vec::new();
+    let mut size = 0;
+    for entry in std::fs::read_dir(root().join("assets")).expect("assets") {
+        let path = entry.expect("asset").path();
+        let name = path
+            .file_name()
+            .expect("name")
+            .to_string_lossy()
+            .into_owned();
+        if name == "page.css" || name == "page.js" {
+            continue;
+        }
+        size += std::fs::read(&path).expect("read asset").len();
+        names.push(name);
+    }
+    names.sort();
     assert!(
-        size <= 20_000,
-        "review.css, bridge.js and review.js: {size} bytes"
+        names.iter().any(|n| n == "review.js"),
+        "the review assets are in the sum: {names:?}"
     );
+    assert!(size <= 23_000, "{names:?}: {size} bytes");
 }

@@ -67,6 +67,9 @@ pub struct Placed {
 /// Rule 4 finds a diagram node after its Mermaid id changed: the edges of the node contain its
 /// label too, but only the node has the label as its whole text.
 ///
+/// A note on a node or an edge never goes to a whole diagram: the source of the diagram, its
+/// text, contains the labels of all its nodes and edges.
+///
 /// A note without a quote, or with a blank one, goes to the block with its address, or to no block.
 #[must_use]
 pub fn place(doc: &Document, notes: Vec<Note>) -> Vec<Placed> {
@@ -94,7 +97,10 @@ fn find(doc: &Document, index: &TextIndex, note: &Note) -> (Option<usize>, bool)
     else {
         return (same_at, false);
     };
-    let hits = index.blocks_with(&quote);
+    let mut hits = index.blocks_with(&quote);
+    if is_part(&note.at) {
+        hits.retain(|&i| doc.blocks.get(i).is_none_or(|b| !is_diagram(&b.at)));
+    }
     if let Some(i) = same_at.filter(|i| hits.contains(i)) {
         return (Some(i), false);
     }
@@ -116,6 +122,24 @@ fn find(doc: &Document, index: &TextIndex, note: &Note) -> (Option<usize>, bool)
         [only] => (Some(only), false),
         _ => (None, false),
     }
+}
+
+/// The last segment of the address, after the last `/`.
+fn last(at: &str) -> &str {
+    at.rsplit('/').next().unwrap_or(at)
+}
+
+/// The address is a node or an edge of a diagram, for example `h2:A/diagram1/node:Cache`.
+fn is_part(at: &str) -> bool {
+    let end = last(at);
+    end.starts_with("node:") || end.starts_with("edge:")
+}
+
+/// The address is a whole diagram, for example `h2:A/diagram1`.
+fn is_diagram(at: &str) -> bool {
+    last(at)
+        .strip_prefix("diagram")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The texts of all blocks joined with one space, and the byte range of each block in it.
@@ -285,6 +309,21 @@ mod tests {
             one(&d, note("diagram1/node:Cache", Some("Cache"))),
             (Some(1), false)
         );
+    }
+
+    #[test]
+    fn a_node_note_does_not_go_to_the_source_of_its_diagram() {
+        let d = doc(&[
+            ("diagram1", "flowchart LR A[Cache] --> B[Store]"),
+            ("diagram1/node:B", "Store"),
+        ]);
+        // The label `Cache` is only in the source now: the note stays at its address.
+        assert_eq!(
+            one(&d, note("diagram1/node:B", Some("Cache"))),
+            (Some(1), true)
+        );
+        assert!(is_diagram("h2:A/diagram12") && !is_diagram("h2:A/diagrams"));
+        assert!(is_part("h2:A/diagram1/edge:[*]->X") && !is_part("h2:A/p1"));
     }
 
     #[test]

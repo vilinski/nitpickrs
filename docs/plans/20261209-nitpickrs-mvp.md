@@ -1,6 +1,6 @@
 # nitpickrs: interactive dialogs and annotation for coding agents
 
-Status: version 0.2.0 is released (tag `v0.2.0`). Steps 1, 3, 4 and 7 are done. Steps 5 and 6 are open. Origin: brainstorm 2026-12-09.
+Status: version 0.2.0 is released (tag `v0.2.0`). Steps 1, 3, 4 and 7 are done. Step 5 is done after 0.2.0 and is not released yet. Step 6 is open. Origin: brainstorm 2026-12-09.
 
 Not checked:
 - ngterm on a real ngterm. Only the name table and the unit tests cover it.
@@ -333,6 +333,11 @@ plan: show notes again on matching blocks.
 - **Marker (R-14, changed by R-16):** a section with at least one queued note in it has a colored line on its left side until its last note is removed.
   The line does not show which block of the section has the note; Edit in the queue row leads to that block.
   The block of the open card has a light background. Earlier notes do not set the marker.
+  A node or an edge of a diagram with at least one queued note shows the dot: a filled circle with a radius of 4 px in #56c5c7 (d-0004).
+  The dot of a node sits on the top right corner of its box, the dot of an edge at the middle of its path.
+  The dot goes when the last queued note of that node or edge is removed.
+  A note on the whole diagram, an open card and earlier notes give no dot.
+  A click on a dot acts as a click on its node or edge.
 - **Queue row (R-16):** it shows the name of the section, the quote and the note in one line, and cuts a long text.
   A row without the quote means a note for the heading itself or for a block without text.
 - **Editing a queued note (R-14):** the note card opens at the block with the old text. Two ways lead there:
@@ -371,14 +376,20 @@ plan: show notes again on matching blocks.
   - the status `blocked` while a page is open, and the earlier status after it;
   - the number of notes and the time left in the top bar, the button of a section, the colored line of a section with a queued note,
     and a quote over two code lines without line numbers (R-16);
-  - the panel height and the visible bottom bar, also in a long document.
+  - the panel height and the visible bottom bar, also in a long document;
+  - notes on a node, an edge and the whole diagram, their quotes, the dots, the earlier notes below a diagram,
+    and the colors of a node, of a node under the pointer and of the node of the open card (mermaid#03).
 
 Status: done in 0.2.0.
 
 ### 5. Diagram annotation
+Status: done
 Render Mermaid blocks to inline SVG. Same note JS on SVG nodes and edges. Depends on step 1.
-Status: the Rust side is done (mermaid#02): the cleaned SVG, the addresses of nodes and edges, the earlier notes and the fallback.
-The click and hover on nodes and edges in the page and the place of the note card are open (mermaid#03).
+The Rust side (mermaid#02): the cleaned SVG, the addresses of nodes and edges, the earlier notes and the fallback.
+The page side (mermaid#03): a click on a node or an edge opens the note card below the diagram, with the label as the quote.
+A click on the free area of the diagram gives a note on the whole diagram, with the start of the Mermaid source as the quote.
+The node under the pointer and the node or edge of the open card take the colors of `docs/design/review-diagram.html`.
+Text selection inside the picture and keyboard focus on single nodes are not part of this step.
 
 ### 6. bb plugin
 TypeScript plugin with `bb.agents.registerTool` that runs the binary and returns the JSON.

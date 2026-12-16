@@ -63,8 +63,13 @@ class Element {
     this.childNodes = [];
     if (s !== "") { this.appendChild(new Text(s)); }
   }
-  getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; }
-  setAttribute(n, v) { this.attrs[n] = String(v); if (n === "id") { this.id = String(v); } }
+  // As in a browser, the attribute `class` is the class list.
+  getAttribute(n) { return n === "class" ? this.className : n in this.attrs ? this.attrs[n] : null; }
+  setAttribute(n, v) {
+    if (n === "class") { this.className = String(v); return; }
+    this.attrs[n] = String(v);
+    if (n === "id") { this.id = String(v); }
+  }
   hasAttribute(n) { return n in this.attrs; }
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
   focus() { this.doc.activeElement = this; }
@@ -105,7 +110,40 @@ class Element {
     };
     return find(this);
   }
+  querySelectorAll(sel) {
+    const list = simples(sel);
+    const out = [];
+    const walk = (n) => n.children.forEach((c) => { if (list.some((s) => matches(c, s))) { out.push(c); } walk(c); });
+    walk(this);
+    return out;
+  }
+  remove() {
+    if (this.parentNode) { this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1); }
+    this.parentNode = null;
+  }
+  // ---- SVG: the nearest outer svg, and the geometry from the attributes ----
+  get ownerSVGElement() { return this.parentNode && this.parentNode.closest ? this.parentNode.closest("svg") : null; }
+  get namespaceURI() { return this.ns || "http://www.w3.org/1999/xhtml"; }
+  // `x y width height`, or the attribute `bbox` for a shape without them.
+  getBBox() {
+    const n = (k) => Number(this.attrs[k]);
+    if ("bbox" in this.attrs) {
+      const [x, y, width, height] = this.attrs.bbox.split(" ").map(Number);
+      return { x, y, width, height };
+    }
+    return { x: n("x"), y: n("y"), width: n("width"), height: n("height") };
+  }
+  // A path is one straight line `M x1,y1 L x2,y2`.
+  line() { return this.attrs.d.match(/-?[\d.]+/g).map(Number); }
+  getTotalLength() { const [a, b, c, d] = this.line(); return Math.hypot(c - a, d - b); }
+  getPointAtLength(l) {
+    const [a, b, c, d] = this.line();
+    const t = l / this.getTotalLength();
+    return { x: a + (c - a) * t, y: b + (d - b) * t };
+  }
 }
+
+const SVG = "http://www.w3.org/2000/svg";
 
 // Builds an element: attrs may hold `class`, `hidden`, `value` and any attribute.
 function make(doc, tag, attrs = {}, kids = []) {
@@ -119,9 +157,44 @@ function make(doc, tag, attrs = {}, kids = []) {
 
 // ---- the page ----
 
+// The section "Flow": a flowchart with the nodes A (Plan) and B (Fix) and the edge A->B
+// with the label "notes". B has 2 boxes with the same address, as a participant of a sequence
+// diagram. The transparent boxes with the addresses lie over the shapes, as the renderer writes them.
+function diagram(e) {
+  const D = "h2:Flow/diagram1";
+  const edge = { "data-at": D + "/edge:A->B", "data-q": "notes" };
+  const hit = (id, node, q, y) => e("rect", { id, class: "node-hit", x: 10, y, width: 80, height: 30, fill: "transparent", "data-at": D + "/node:" + node, "data-q": q });
+  const shape = (id, y) => e("rect", { id, x: 10, y, width: 80, height: 30, fill: "#232325", stroke: "#47474b" });
+  const svg = e("svg", { id: "svg", width: 200, height: 220, viewBox: "0 0 200 220" }, [
+    e("rect", { id: "bg", x: 0, y: 0, width: 200, height: 220, fill: "#080809" }),
+    e("defs", {}, [e("marker", {}, [e("path", { id: "marker-path", d: "M 0,0 L 10,5" })])]),
+    e("g", Object.assign({ id: "edge", class: "edge" }, edge), [
+      e("path", { id: "edge-hit", d: "M 50,40 L 50,120", stroke: "transparent" }),
+      e("path", { id: "edge-path", class: "edgePath", d: "M 50,40 L 50,120", stroke: "#77777b" }),
+    ]),
+    e("g", { id: "arrow" }, [e("polygon", { id: "arrowhead", bbox: "46 112 8 8" })]),
+    e("rect", Object.assign({ id: "label-bg", x: 40, y: 70, width: 20, height: 10 }, edge)),
+    e("g", Object.assign({ id: "label", class: "edgeLabel" }, edge), [e("text", { id: "label-text" }, ["notes"])]),
+    shape("a-shape", 10), e("text", { id: "a-text" }, ["Plan"]),
+    shape("b-shape", 120), e("path", { id: "b-top", d: "M 10,125 L 90,125", bbox: "10 120 80 10" }),
+    shape("b-foot", 180),
+    hit("a-hit", "A", "Plan", 10), hit("b-hit", "B", "Fix", 120), hit("b-hit2", "B", "Fix", 180),
+  ]);
+  svg.ns = SVG;
+  svg.querySelectorAll("rect").forEach((r) => { r.ns = SVG; });
+  return e("section", { id: "sec4", class: "block", "data-name": "Flow" }, [
+    e("button", { id: "mk4", class: "block-marker", type: "button" }),
+    e("div", { id: "dg", class: "code-block diagram-block", "data-at": D, "data-q": "flowchart TD A[Plan] -->|notes| B[Fix]", tabindex: "0" },
+      [e("span", { id: "lang", class: "diagram-lang" }, ["mermaid"]), svg]),
+    e("aside", { id: "dg-earlier", class: "earlier" }, [e("span", { id: "dg-earlier-q" }, ["Plan"])]),
+    e("p", { id: "after", "data-at": "h2:Flow/p1", "data-q": "After.", tabindex: "0" }, ["After."]),
+  ]);
+}
+
 // Loads the page. Options: `host` (false: no terminal host), `timeout` (data-timeout),
 // `idle` (data-idle; null leaves the attribute out), `mode` ("ok" or "reject": the answer of submit requests).
-function load({ host = true, timeout = 90, idle = 240, mode = "ok" } = {}) {
+// `diagram` adds the section "Flow" with a flowchart, as `diagram()` builds it.
+function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: withDiagram = false } = {}) {
   const doc = { activeElement: null, listeners: {}, parentNode: null };
   const e = (tag, attrs, kids) => make(doc, tag, attrs, kids);
   const para = (id, at, q, kids) => e("p", { id, "data-at": at, "data-q": q, tabindex: "0" }, kids);
@@ -150,7 +223,7 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok" } = {}) {
     marker("mk2"), para("p3", "p1", "Intro text.", ["Intro text."]),
   ]);
   const sec3 = e("section", { id: "sec3", class: "block", "data-name": "Empty" }, [marker("mk3")]);
-  const docEl = e("div", { id: "doc" }, [sec1, sec2, sec3]);
+  const docEl = e("div", { id: "doc" }, [sec1, sec2, sec3].concat(withDiagram ? [diagram(e)] : []));
   const cardEl = e("div", { id: "card", hidden: true }, [
     e("div", {}, [e("span", { id: "card-at" }), e("span", { id: "card-quote" })]),
     e("textarea", { id: "card-note" }),
@@ -210,6 +283,7 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok" } = {}) {
     body,
     getElementById: byId,
     createElement: (tag) => new Element(tag, doc),
+    createElementNS: (ns, tag) => Object.assign(new Element(tag, doc), { ns }),
     listenerOptions: [],
     addEventListener: (type, fn, options) => {
       (doc.listeners[type] = doc.listeners[type] || []).push(fn);
@@ -1361,6 +1435,145 @@ test("a row for the heading has no quote, and a block without text has none too"
   assert.deepEqual(p.submits()[0].notes, [
     { at: "h2:A", quote: "A", note: "about the heading" },
     { at: "h2:A/code1", note: "what is here?" },
+  ]);
+});
+
+// ---- diagrams ----
+
+const FLOW = "h2:Flow/diagram1";
+const dots = (p) => p.$("svg").children.filter((c) => c.classList.contains("dot"));
+const dot = (d) => ({ cx: Number(d.getAttribute("cx")), cy: Number(d.getAttribute("cy")), r: d.getAttribute("r"), fill: d.getAttribute("fill") });
+const has = (p, id, cls) => p.$(id).classList.contains(cls);
+
+test("diagram: a click on a node opens the card below the diagram, with the label", () => {
+  const p = load({ diagram: true });
+  p.click(p.$("a-hit"));
+  assert.equal(p.$("dg").nextSibling, p.$("card"), "the card goes after the diagram block");
+  assert.equal(p.text("card-quote"), "Plan");
+  assert.equal(p.text("card-at"), "Flow");
+  assert.ok(has(p, "a-hit", "card-here"));
+  assert.ok(has(p, "a-shape", "sel"), "the shape of the open node has the accent");
+  assert.ok(!has(p, "b-shape", "sel"));
+  assert.equal(dots(p).length, 0, "an open card gives no dot");
+  p.clickButton("card-cancel");
+  assert.ok(!has(p, "a-shape", "sel"));
+  assert.ok(!has(p, "a-hit", "card-here"));
+});
+
+test("diagram: each part of an edge opens the same edge, with its label as the quote", () => {
+  const p = load({ diagram: true });
+  for (const id of ["edge-hit", "edge-path", "label-bg", "label-text"]) {
+    p.click(p.$(id));
+    assert.equal(p.text("card-quote"), "notes", id);
+    assert.ok(has(p, "edge", "card-here"), id);
+    assert.ok(!has(p, "label-bg", "card-here"), id);
+  }
+  p.type("one note");
+  p.clickButton("card-add");
+  p.click(p.$("label-text"));
+  assert.equal(p.$("card-note").value, "one note", "the label edits the note of the edge");
+});
+
+test("diagram: the 2 boxes of a node are 1 node", () => {
+  const p = load({ diagram: true });
+  p.add(p.$("b-hit2"), "on the foot box");
+  assert.ok(has(p, "b-hit", "noted"), "the first box stands for the node");
+  assert.ok(!has(p, "b-hit2", "noted"));
+  assert.equal(dots(p).length, 1);
+  assert.deepEqual(dot(dots(p)[0]), { cx: 90, cy: 120, r: "4", fill: "#56c5c7" });
+  p.click(p.$("b-hit"));
+  assert.equal(p.$("card-note").value, "on the foot box");
+  assert.deepEqual(["b-shape", "b-top", "b-foot"].map((id) => has(p, id, "sel")), [true, true, true]);
+  assert.ok(!has(p, "a-shape", "sel") && !has(p, "bg", "sel") && !has(p, "arrowhead", "sel"));
+});
+
+test("diagram: a queued note gives a dot, Remove of the last note takes it away", () => {
+  const p = load({ diagram: true });
+  p.add(p.$("a-hit"), "node note");
+  p.add(p.$("edge-path"), "edge note");
+  const [node, edge] = dots(p);
+  assert.deepEqual(dot(node), { cx: 90, cy: 10, r: "4", fill: "#56c5c7" }, "top right corner of the box");
+  assert.deepEqual(dot(edge), { cx: 50, cy: 80, r: "4", fill: "#56c5c7" }, "middle of the path");
+  assert.equal(node.namespaceURI, SVG);
+  assert.ok(has(p, "a-hit", "noted") && has(p, "edge", "noted"), "the section gets its colored line");
+  // A second note on the same node keeps 1 dot.
+  p.select("Plan", p.$("a-text").childNodes[0]);
+  p.click(p.$("a-hit"));
+  assert.equal(p.$("card-note").value, "node note", "a selection in a diagram counts as a click");
+  p.clearSelection();
+  p.clickButton("card-cancel");
+  p.queue()[0].rm.listeners.click[0]();
+  assert.deepEqual(dots(p), [edge], "the dot of the node goes, the dot of the edge stays");
+  assert.ok(!has(p, "a-hit", "noted"));
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes, [{ at: FLOW + "/edge:A->B", quote: "notes", note: "edge note" }]);
+});
+
+test("diagram: a click on a dot acts on its node", () => {
+  const p = load({ diagram: true });
+  p.add(p.$("a-hit"), "node note");
+  const [node] = dots(p);
+  p.click(node);
+  assert.equal(p.$("card").hidden, false);
+  assert.equal(p.text("card-quote"), "Plan");
+  assert.equal(p.$("card-note").value, "node note", "the card edits the queued note");
+  p.dispatch(node, "mouseover");
+  assert.ok(has(p, "a-shape", "hov"), "the pointer on the dot is on the node");
+});
+
+test("diagram: the free area and the section button give a note on the whole diagram, without a dot", () => {
+  const p = load({ diagram: true });
+  for (const id of ["bg", "svg", "lang"]) {
+    p.click(p.$(id));
+    assert.equal(p.text("card-quote"), "flowchart TD A[Plan] -->|notes| B[Fix]", id);
+    assert.ok(has(p, "dg", "card-here"), id);
+  }
+  p.dispatch(p.$("mk4"), "click");
+  assert.ok(has(p, "dg", "card-here"), "the diagram is the first block of its section");
+  p.type("whole");
+  p.clickButton("card-add");
+  assert.ok(has(p, "dg", "noted"));
+  assert.equal(dots(p).length, 0);
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes, [{ at: FLOW, quote: "flowchart TD A[Plan] -->|notes| B[Fix]", note: "whole" }]);
+});
+
+test("diagram: an earlier note opens nothing and gives no dot", () => {
+  const p = load({ diagram: true });
+  p.click(p.$("dg-earlier-q"));
+  assert.equal(p.$("card").hidden, true);
+  assert.equal(dots(p).length, 0);
+});
+
+test("diagram: the node under the pointer lights up, and only that node", () => {
+  const p = load({ diagram: true });
+  p.dispatch(p.$("a-hit"), "mouseover");
+  assert.ok(has(p, "a-shape", "hov"));
+  assert.ok(!has(p, "b-shape", "hov") && !has(p, "a-text", "hov"));
+  p.dispatch(p.$("b-hit2"), "mouseover");
+  assert.ok(!has(p, "a-shape", "hov"));
+  assert.deepEqual(["b-shape", "b-top", "b-foot"].map((id) => has(p, id, "hov")), [true, true, true]);
+  p.dispatch(p.$("edge-path"), "mouseover");
+  assert.ok(!has(p, "b-shape", "hov"), "an edge does not light up a node");
+  p.dispatch(p.$("a-hit"), "mouseover");
+  p.dispatch(p.$("after"), "mouseover");
+  assert.ok(!has(p, "a-shape", "hov"));
+});
+
+test("diagram: the rows of the queue show the label, Send gives the address and the quote", () => {
+  const p = load({ diagram: true });
+  p.add(p.$("a-hit"), "node note");
+  p.add(p.$("label-bg"), "edge note");
+  assert.deepEqual(p.queue().map((r) => [r.label, r.q, r.n]), [
+    ["Flow", "Plan", "node note"],
+    ["Flow", "notes", "edge note"],
+  ]);
+  p.queue()[0].ed.listeners.click[0]();
+  assert.ok(has(p, "a-shape", "sel"), "Edit opens the card on the node");
+  p.clickButton("send");
+  assert.deepEqual(p.submits()[0].notes, [
+    { at: FLOW + "/node:A", quote: "Plan", note: "node note" },
+    { at: FLOW + "/edge:A->B", quote: "notes", note: "edge note" },
   ]);
 });
 
