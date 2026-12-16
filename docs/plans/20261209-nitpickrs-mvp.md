@@ -1,6 +1,10 @@
 # nitpickrs: interactive dialogs and annotation for coding agents
 
-Status: plan, nothing built. Origin: brainstorm 2026-12-09.
+Status: version 0.2.0 is released (tag `v0.2.0`). Steps 3, 4 and 7 are done. Steps 1, 5 and 6 are open. Origin: brainstorm 2026-12-09.
+
+Not checked:
+- ngterm on a real ngterm. Only the name table and the unit tests cover it.
+- The `ExitPlanMode` hook from start to end: Claude Code leaves plan mode, the review page opens, and the notes come back to Claude.
 
 ## Goal
 One small Rust binary that a coding agent calls to ask a human something, or to get a human
@@ -215,6 +219,7 @@ Exit codes: 0 answered or reviewed, 2 dismissed, 3 no terminal found or overlay 
 Render a flowchart, sequence and state diagram with `mermaid-rs-renderer`. Check that nodes and
 edges carry stable ids or labels in the SVG. If not, map nodes by label text, or patch the
 crate output. Result decides how diagram annotation works.
+Status: open.
 
 ### 2. Spike: overlay round trip
 Open a static HTML page with `agtermctl` or `ngtermctl session overlay open --html --js --block`.
@@ -229,7 +234,8 @@ recommended), single and multi select, free note.
 `nitpickrs ask FILE [--timeout SECS]` (default 90 seconds). Presenter trait with one terminal presenter for agterm and ngterm.
 Tests: parser, page golden file, answer JSON, name table of both terminals.
 No test of the plain `cargo test` needs a terminal; the live check (R-11) does.
-R-1 builds only this step; steps 1, 2 and 4 to 7 stay open.
+R-1 built only this step. Steps 4 and 7 followed later; the status at the top gives the current state.
+Status: done in 0.2.0.
 
 ### 4. Plan review
 Render markdown with `pulldown-cmark`. Give every block a stable id. JS: click a block or select
@@ -313,18 +319,22 @@ plan: show notes again on matching blocks.
   - the number of notes and the time left in the top bar, the button of a section, the colored line of a section with a queued note,
     and a quote over two code lines without line numbers (R-16);
   - the panel height and the visible bottom bar, also in a long document.
+Status: done in 0.2.0.
 
 ### 5. Diagram annotation
 Render Mermaid blocks to inline SVG. Same note JS on SVG nodes and edges. Depends on step 1.
+Status: open. It waits for step 1.
 
 ### 6. bb plugin
 TypeScript plugin with `bb.agents.registerTool` that runs the binary and returns the JSON.
 Check first that a plugin can run a blocking process and show the page. bb on Linux is alpha
 and its plugin guide was not readable on 2026-12-08, so read `docs/` and `examples/plugins/`
 in get-bb/bb before starting.
+Status: open.
 
 ### 7. Claude Code integration
 Skill stub plus an optional hook on `ExitPlanMode` that opens the plan review.
+Status: done. The skill and the `ExitPlanMode` hook are in the plugin `nitpickrs` of the repository `vilinski/skills`, not in this repository.
 
 ## Risks
 - `mermaid-rs-renderer` may lack stable node ids or some Mermaid types. Mitigation: step 1,
