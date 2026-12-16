@@ -1,6 +1,6 @@
 # nitpickrs: interactive dialogs and annotation for coding agents
 
-Status: version 0.2.0 is released (tag `v0.2.0`). Steps 3, 4 and 7 are done. Steps 1, 5 and 6 are open. Origin: brainstorm 2026-12-09.
+Status: version 0.2.0 is released (tag `v0.2.0`). Steps 1, 3, 4 and 7 are done. Steps 5 and 6 are open. Origin: brainstorm 2026-12-09.
 
 Not checked:
 - ngterm on a real ngterm. Only the name table and the unit tests cover it.
@@ -219,14 +219,13 @@ Exit codes: 0 answered or reviewed, 2 dismissed, 3 no terminal found or overlay 
 Render a flowchart, sequence and state diagram with `mermaid-rs-renderer`. Check that nodes and
 edges carry stable ids or labels in the SVG. If not, map nodes by label text, or patch the
 crate output. Result decides how diagram annotation works.
-Status: open.
 
 Status: done (mermaid#01, 2026-12-16).
 The test is `tests/diagram_spike.rs`; the fixtures and its expected lines are in `tests/fixtures/diagram_spike/`.
 The design reference is `docs/design/review-diagram.html`.
 
 Each type has an edited copy: a new node and a new edge above the others, 1 changed label and 2 reordered lines.
-The keys below come from `parse_mermaid`; each key starts with `code1/`.
+The keys below come from `parse_mermaid`; each key starts with `diagram1/`.
 
 | Type | Keys before the edit | Keys after the edit |
 |---|---|---|
@@ -262,8 +261,8 @@ SVG elements and attributes that the crate writes (`tests/fixtures/diagram_spike
 
 License: MIT ("Copyright (c) 2026 mermaid-rs-renderer contributors"), mermaid-rs-renderer 0.3.1.
 
-`cargo tree` with `default-features = false`: mermaid-rs-renderer 0.3.1 pulls in anyhow, fontdb (log, memmap2, libc, slotmap, tinyvec, ttf-parser, core_maths, libm), json5 (ucd-trie), once_cell, regex (aho-corasick, memchr, regex-automata, regex-syntax), serde, serde_json and thiserror.
-New to nitpickrs: anyhow, fontdb, log, memmap2, libc, slotmap, tinyvec, ttf-parser, core_maths, libm, json5, ucd-trie, once_cell, regex, aho-corasick, regex-automata and regex-syntax.
+`cargo tree` with `default-features = false`: mermaid-rs-renderer 0.3.1 pulls in anyhow, fontdb (log, memmap2, libc, slotmap with the build dependency version_check, tinyvec, ttf-parser, core_maths, libm, and on other Unix targets only fontconfig-parser with roxmltree), json5 (ucd-trie), once_cell, regex (aho-corasick, memchr, regex-automata, regex-syntax), serde, serde_json and thiserror.
+New to nitpickrs: anyhow, fontdb, log, memmap2, libc, slotmap, tinyvec, ttf-parser, core_maths, libm, json5, ucd-trie, once_cell, regex, aho-corasick, regex-automata, regex-syntax, version_check (build only), fontconfig-parser and roxmltree (both other Unix targets only).
 
 Files written: layout and render write a font cache, the parser writes nothing.
 With an empty `HOME` and `XDG_CACHE_HOME`, the crate writes `$XDG_CACHE_HOME/mmdr/font-cache/<hash>.font` (773236 bytes, a copy of 1 system font) and `<hash>.meta` (1 byte).
