@@ -225,7 +225,7 @@ The test is `tests/diagram_spike.rs`; the fixtures and its expected lines are in
 The design reference is `docs/design/review-diagram.html`.
 
 Each type has an edited copy: a new node and a new edge above the others, 1 changed label and 2 reordered lines.
-The keys below come from `parse_mermaid`; each key starts with `code1/`.
+The keys below come from `parse_mermaid`; each key starts with `diagram1/`.
 
 | Type | Keys before the edit | Keys after the edit |
 |---|---|---|
@@ -261,8 +261,8 @@ SVG elements and attributes that the crate writes (`tests/fixtures/diagram_spike
 
 License: MIT ("Copyright (c) 2026 mermaid-rs-renderer contributors"), mermaid-rs-renderer 0.3.1.
 
-`cargo tree` with `default-features = false`: mermaid-rs-renderer 0.3.1 pulls in anyhow, fontdb (log, memmap2, libc, slotmap, tinyvec, ttf-parser, core_maths, libm), json5 (ucd-trie), once_cell, regex (aho-corasick, memchr, regex-automata, regex-syntax), serde, serde_json and thiserror.
-New to nitpickrs: anyhow, fontdb, log, memmap2, libc, slotmap, tinyvec, ttf-parser, core_maths, libm, json5, ucd-trie, once_cell, regex, aho-corasick, regex-automata and regex-syntax.
+`cargo tree` with `default-features = false`: mermaid-rs-renderer 0.3.1 pulls in anyhow, fontdb (log, memmap2, libc, slotmap with the build dependency version_check, tinyvec, ttf-parser, core_maths, libm, and on other Unix targets only fontconfig-parser with roxmltree), json5 (ucd-trie), once_cell, regex (aho-corasick, memchr, regex-automata, regex-syntax), serde, serde_json and thiserror.
+New to nitpickrs: anyhow, fontdb, log, memmap2, libc, slotmap, tinyvec, ttf-parser, core_maths, libm, json5, ucd-trie, once_cell, regex, aho-corasick, regex-automata, regex-syntax, version_check (build only), fontconfig-parser and roxmltree (both other Unix targets only).
 
 Files written: layout and render write a font cache, the parser writes nothing.
 With an empty `HOME` and `XDG_CACHE_HOME`, the crate writes `$XDG_CACHE_HOME/mmdr/font-cache/<hash>.font` (773236 bytes, a copy of 1 system font) and `<hash>.meta` (1 byte).

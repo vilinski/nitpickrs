@@ -17,7 +17,7 @@ use mermaid_rs_renderer::{LayoutConfig, Theme, compute_layout, parse_mermaid, re
 use serde_json::{Value, json};
 
 /// The address of the code block in the review page.
-const BLOCK: &str = "code1";
+const BLOCK: &str = "diagram1";
 /// The diagram types of the fixtures.
 const TYPES: [&str; 3] = ["flowchart", "sequence", "state"];
 /// Tells the child process where to write the rendered fixtures.
@@ -374,8 +374,9 @@ fn judge(ty: &str, way: Way) -> String {
 }
 
 fn keys(d: &Diagram) -> Vec<String> {
+    let prefix = format!("{BLOCK}/");
     let all = d.items.iter().filter_map(|i| i.key.as_deref());
-    all.map(|k| k.trim_start_matches("code1/").to_string())
+    all.map(|k| k.trim_start_matches(&prefix).to_string())
         .collect()
 }
 
