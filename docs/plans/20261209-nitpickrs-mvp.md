@@ -319,6 +319,7 @@ plan: show notes again on matching blocks.
   - the number of notes and the time left in the top bar, the button of a section, the colored line of a section with a queued note,
     and a quote over two code lines without line numbers (R-16);
   - the panel height and the visible bottom bar, also in a long document.
+
 Status: done in 0.2.0.
 
 ### 5. Diagram annotation
