@@ -352,11 +352,13 @@ plan: show notes again on matching blocks.
   1. the block with the same address that still contains the quote;
   2. the only block that contains the quote;
   3. the block with the same address, marked "text changed";
-  4. the list of notes without a block at the top of the page.
+  4. of the blocks that contain the quote, the only one whose whole text is the quote.
+     So a note on a diagram node finds the node after its id changed, because the edges of the node contain its label too;
+  5. the list of notes without a block at the top of the page.
 - **Safety:** the page can run terminal commands, so nothing from the file becomes active content.
   Raw HTML shows as text, only `http` and `https` links are links, and an image shows its alt text.
   The terminal asks the human and then opens a link in the browser.
-- **Mermaid:** a `mermaid` block shows as a normal code block until step 5.
+- **Mermaid:** a `mermaid` block shows as an inline SVG diagram (step 5). When it does not render, it shows as a code block with the address `diagram<n>`.
 - **Known limit:** the queue lives only in the page. A reload of the page, for example after a theme change
   of the terminal, loses it.
 - **Live check (R-11, R-13, R-16, R-19):** the live test covers these points in agterm, and the owner checks none of them by hand:
@@ -376,7 +378,8 @@ Status: done in 0.2.0.
 
 ### 5. Diagram annotation
 Render Mermaid blocks to inline SVG. Same note JS on SVG nodes and edges. Depends on step 1.
-Status: open. It waits for step 1.
+Status: the Rust side is done (mermaid#02): the cleaned SVG, the addresses of nodes and edges, the earlier notes and the fallback.
+The click and hover on nodes and edges in the page and the place of the note card are open (mermaid#03).
 
 ### 6. bb plugin
 TypeScript plugin with `bb.agents.registerTool` that runs the binary and returns the JSON.

@@ -45,8 +45,11 @@ fn fixture_has_every_address_in_order() {
             "h2:Rollout/tr2",
             "h2:Rollout/tr3",
             "h2:Rollout/quote1",
+            "h2:Rollout/diagram1",
+            "h2:Rollout/diagram1/node:A",
+            "h2:Rollout/diagram1/node:B",
+            "h2:Rollout/diagram1/edge:A->B",
             "h2:Rollout/code2",
-            "h2:Rollout/code3",
             "h2:Rollout/p2",
             "h2:Rollout#2",
             "h2:Rollout#2/p1",
@@ -91,8 +94,10 @@ fn fixture_texts() {
         text("h2:Rollout/quote1"),
         "Quoted text item in a quote second item"
     );
-    assert_eq!(text("h2:Rollout/code2"), "graph TD A --> B");
-    assert_eq!(text("h2:Rollout/code3"), "indented code");
+    assert_eq!(text("h2:Rollout/diagram1"), "");
+    assert_eq!(text("h2:Rollout/diagram1/node:A"), "A");
+    assert_eq!(text("h2:Rollout/diagram1/edge:A->B"), "A -> B");
+    assert_eq!(text("h2:Rollout/code2"), "indented code");
     assert_eq!(text("h2:Rollout/p2"), "<div>raw block</div>");
     assert_eq!(text("h3:Safety/p1"), "Plain link and bad.");
 }
@@ -109,9 +114,11 @@ fn fixture_html_of_every_block_kind() {
         "<li data-at=\"h2:Rollout/li4\" data-q=\"Switch\" tabindex=\"0\">Switch</li>",
         "<ol><li data-at=\"h2:Rollout/li7\"",
         "<blockquote data-at=\"h2:Rollout/quote1\" data-q=\"Quoted text item in a quote second item\" tabindex=\"0\"><p>Quoted text</p><ul><li>item in a quote</li><li>second item</li></ul></blockquote>",
-        // mermaid is a normal code block
-        "<pre data-at=\"h2:Rollout/code2\" data-q=\"graph TD A --&gt; B\" tabindex=\"0\"><code><span class=\"code-line\">graph TD\n</span><span class=\"code-line\">  A --&gt; B\n</span></code></pre>",
-        "<pre data-at=\"h2:Rollout/code3\" data-q=\"indented code\" tabindex=\"0\"><code><span class=\"code-line\">indented code\n</span></code></pre>",
+        // a mermaid block is a diagram with an inline SVG
+        "<div class=\"code-block diagram-block\" data-at=\"h2:Rollout/diagram1\" tabindex=\"0\"><span class=\"diagram-lang\">mermaid</span><svg ",
+        "<g class=\"edge\" data-at=\"h2:Rollout/diagram1/edge:A-&gt;B\" data-q=\"A -&gt; B\">",
+        "<rect class=\"node-hit\" ",
+        "<pre data-at=\"h2:Rollout/code2\" data-q=\"indented code\" tabindex=\"0\"><code><span class=\"code-line\">indented code\n</span></code></pre>",
         "<p class=\"raw\" data-at=\"h2:Rollout/p2\" data-q=\"&lt;div&gt;raw block&lt;/div&gt;\" tabindex=\"0\">&lt;div&gt;raw block&lt;/div&gt;",
         "<code>inline code</code>, <strong>strong</strong> and <em>emphasis</em>",
         "<a href=\"https://example.com/a?b=1&amp;c=2\">link</a> and bad.",
@@ -439,7 +446,8 @@ fn image_as_the_text_of_a_link_has_no_link() {
 const KNOWN_TAGS: &str = "p /p h1 /h1 h2 /h2 h3 /h3 ul /ul ol /ol li /li section /section \
     button /button svg /svg use div /div span /span table /table thead /thead tbody /tbody \
     tr /tr th /th td /td blockquote /blockquote pre /pre code /code em /em strong /strong \
-    del /del a /a br hr";
+    del /del a /a br hr g /g defs /defs marker /marker path /path rect /rect circle /circle \
+    ellipse /ellipse line /line polyline /polyline polygon /polygon text /text tspan /tspan";
 
 #[test]
 fn every_tag_of_the_fixture_is_known() {

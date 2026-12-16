@@ -364,7 +364,7 @@
     { at: "h1:Plan/p1", prefix: "Overview of the plan" },
     { at: "h2:Rollout/li1", quote: "Prepare" },
     { at: "h2:Rollout/tr2", quote: "a 1 x" },
-    { at: "h2:Rollout/code2", quote: "graph TD A --> B" },
+    { at: "h2:Rollout/code2", quote: "indented code" },
   ];
   const UNNOTED = ["h2:Rollout/li2", "h2:Rollout/p1", "h2:Rollout/tr1", "h2:Rollout/tr3"];
 

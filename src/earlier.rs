@@ -61,7 +61,11 @@ pub struct Placed {
 /// 1. the block with the same address that still contains the quote;
 /// 2. the only block of the document that contains the quote;
 /// 3. the block with the same address (`changed` is true);
-/// 4. no block.
+/// 4. of the blocks that contain the quote, the only one whose whole text equals it;
+/// 5. no block.
+///
+/// Rule 4 finds a diagram node after its Mermaid id changed: the edges of the node contain its
+/// label too, but only the node has the label as its whole text.
 ///
 /// A note without a quote, or with a blank one, goes to the block with its address, or to no block.
 #[must_use]
@@ -97,7 +101,21 @@ fn find(doc: &Document, index: &TextIndex, note: &Note) -> (Option<usize>, bool)
     if let [only] = hits[..] {
         return (Some(only), false);
     }
-    (same_at, same_at.is_some())
+    if same_at.is_some() {
+        return (same_at, true);
+    }
+    let equal: Vec<usize> = hits
+        .into_iter()
+        .filter(|&i| {
+            doc.blocks
+                .get(i)
+                .is_some_and(|b| collapse(&b.text) == quote)
+        })
+        .collect();
+    match equal[..] {
+        [only] => (Some(only), false),
+        _ => (None, false),
+    }
 }
 
 /// The texts of all blocks joined with one space, and the byte range of each block in it.
@@ -224,13 +242,38 @@ mod tests {
     }
 
     #[test]
-    fn step_4_no_block() {
+    fn step_4_the_only_block_whose_whole_text_is_the_quote() {
+        let d = doc(&[
+            ("d/node:Store", "Cache"),
+            ("d/edge:API->Store", "API -> Cache"),
+            ("d/edge:Store->DB", "Cache -> DB"),
+        ]);
+        assert_eq!(
+            one(&d, note("d/node:Cache", Some("Cache"))),
+            (Some(0), false)
+        );
+    }
+
+    #[test]
+    fn step_3_wins_over_step_4() {
+        let d = doc(&[("p1", "cache"), ("p2", "changed"), ("p3", "cache two")]);
+        assert_eq!(one(&d, note("p2", Some("cache"))), (Some(1), true));
+    }
+
+    #[test]
+    fn step_5_when_two_blocks_have_the_quote_as_their_whole_text() {
+        let d = doc(&[("p1", "cache"), ("p2", "cache")]);
+        assert_eq!(one(&d, note("p9", Some("cache"))), (None, false));
+    }
+
+    #[test]
+    fn step_5_no_block() {
         let d = doc(&[("p1", "alpha"), ("p2", "beta")]);
         assert_eq!(one(&d, note("p9", Some("gone"))), (None, false));
     }
 
     #[test]
-    fn step_4_when_two_blocks_have_the_quote_and_the_address_is_unknown() {
+    fn step_5_when_two_blocks_have_the_quote_and_the_address_is_unknown() {
         let d = doc(&[("p1", "cache one"), ("p2", "cache two")]);
         assert_eq!(one(&d, note("p9", Some("cache"))), (None, false));
     }

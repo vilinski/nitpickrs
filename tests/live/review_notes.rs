@@ -27,7 +27,7 @@ fn review_blocks_have_a_card_a_marker_and_a_removable_note() {
         ("h2:Rollout", "Rollout"),
         ("h2:Rollout/li1", "Prepare"),
         ("h2:Rollout/tr2", "a 1 x"),
-        ("h2:Rollout/code2", "graph TD A --> B"),
+        ("h2:Rollout/code2", "indented code"),
     ];
     for (note, (at, quote)) in n.iter().zip(want) {
         assert_note(note, at, quote);

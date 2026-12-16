@@ -9,7 +9,9 @@ readme = "README.md"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+mermaid-rs-renderer = { version = "0.3", default-features = false }
 pulldown-cmark = { version = "0.13", default-features = false }
+quick-xml = { version = "0.41", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -22,6 +24,3 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 expect_used = "warn"
-
-[dev-dependencies]
-mermaid-rs-renderer = { version = "0.3", default-features = false }

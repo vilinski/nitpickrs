@@ -21,4 +21,14 @@ impl Renderer {
             self.section_open = false;
         }
     }
+
+    /// The address of the next block of a kind in the open section, for example `h2:Rollout/p3`.
+    pub(super) fn next_at(&mut self, kind: &'static str) -> String {
+        let n = self.counts.entry(kind).or_insert(0);
+        *n += 1;
+        match &self.section {
+            Some(section) => format!("{section}/{kind}{n}"),
+            None => format!("{kind}{n}"),
+        }
+    }
 }

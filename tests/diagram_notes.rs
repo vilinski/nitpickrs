@@ -1,0 +1,151 @@
+//! Tests for earlier notes on the nodes and edges of a diagram, after the diagram changed.
+
+use nitpickrs::answer::Note;
+use nitpickrs::earlier::{Placed, place};
+use nitpickrs::markdown::{Document, render};
+
+const BLOCK: &str = "h2:Design/diagram1";
+
+/// A plan with one flowchart under `## Design`.
+fn plan(lines: &[&str]) -> Document {
+    render(&format!(
+        "# Plan\n\n## Design\n\n```mermaid\nflowchart LR\n{}\n```\n\nThe cache sits in front of the database.\n",
+        lines
+            .iter()
+            .map(|l| format!("    {l}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    ))
+}
+
+const BEFORE: [&str; 2] = [
+    "API[API server] --> Cache[(Cache)]",
+    "Cache --> DB[Database]",
+];
+
+fn note(key: &str, quote: &str) -> Note {
+    Note {
+        at: format!("{BLOCK}/{key}"),
+        quote: Some(quote.to_owned()),
+        note: "remark".to_owned(),
+    }
+}
+
+/// Places one note and gives the address of its block and the `changed` flag.
+fn placed(doc: &Document, n: Note) -> (Option<String>, bool) {
+    let p: Placed = place(doc, vec![n]).remove(0);
+    (p.block.map(|i| doc.blocks[i].at.clone()), p.changed)
+}
+
+/// The result of `placed` for a note found at the part `key` of the diagram.
+fn found(key: &str, changed: bool) -> (Option<String>, bool) {
+    (Some(format!("{BLOCK}/{key}")), changed)
+}
+
+/// Each note keeps its address and its quote in the earlier run.
+#[test]
+fn the_quotes_of_the_earlier_run_are_the_block_texts() {
+    let doc = plan(&BEFORE);
+    let text = |key: &str| {
+        let at = format!("{BLOCK}/{key}");
+        doc.blocks
+            .iter()
+            .find(|b| b.at == at)
+            .map_or_else(|| panic!("no block {at}"), |b| b.text.clone())
+    };
+    assert_eq!(text("node:Cache"), "Cache");
+    assert_eq!(text("edge:API->Cache"), "API server -> Cache");
+    for key in ["node:Cache", "edge:API->Cache"] {
+        assert_eq!(placed(&doc, note(key, &text(key))), found(key, false));
+    }
+}
+
+#[test]
+fn a_node_note_is_found_after_a_node_is_added_above_it() {
+    let doc = plan(&["Auth[Login] --> API", BEFORE[0], BEFORE[1]]);
+    assert_eq!(
+        placed(&doc, note("node:Cache", "Cache")),
+        found("node:Cache", false)
+    );
+}
+
+#[test]
+fn a_label_change_keeps_the_address_and_marks_the_text_changed() {
+    let doc = plan(&[
+        "API[API server] --> Cache[(Store)]",
+        "Cache --> DB[Database]",
+    ]);
+    let n = note("node:Cache", "Cache");
+    assert_eq!(placed(&doc, n.clone()), found("node:Cache", true));
+    let html = nitpickrs::review::render("plan.md", &doc, &place(&doc, vec![n]), 600, 600);
+    assert!(html.contains("<span class=\"tag\">text changed</span>"));
+}
+
+#[test]
+fn an_id_change_with_the_same_label_is_found_by_the_quote() {
+    let doc = plan(&[
+        "API[API server] --> Store[(Cache)]",
+        "Store --> DB[Database]",
+    ]);
+    // The edges of the node contain its label too. Only the node has it as its whole text.
+    assert_eq!(
+        placed(&doc, note("node:Cache", "Cache")),
+        found("node:Store", false)
+    );
+}
+
+#[test]
+fn an_edge_note_is_found_after_an_edge_is_added_above_it() {
+    let doc = plan(&["Auth[Login] --> API", BEFORE[0], BEFORE[1]]);
+    assert_eq!(
+        placed(&doc, note("edge:API->Cache", "API server -> Cache")),
+        found("edge:API->Cache", false)
+    );
+}
+
+#[test]
+fn a_note_whose_node_is_gone_has_no_block() {
+    let doc = plan(&["API[API server] --> Cache[(Cache)]"]);
+    let earlier = place(&doc, vec![note("node:DB", "Database")]);
+    assert_eq!(earlier[0].block, None);
+    let html = nitpickrs::review::render("plan.md", &doc, &earlier, 600, 600);
+    let orphans = html
+        .find("<section id=\"orphans\">")
+        .expect("the list of notes without a block");
+    assert!(html[orphans..].contains(&format!("{BLOCK}/node:DB")));
+}
+
+#[test]
+fn the_notes_of_nodes_and_edges_go_after_the_diagram() {
+    let doc = plan(&BEFORE);
+    let diagram = doc
+        .blocks
+        .iter()
+        .find(|b| b.at == BLOCK)
+        .expect("the diagram block");
+    assert!(doc.html[..diagram.notes_at].ends_with("</svg></div>"));
+    let parts: Vec<_> = doc
+        .blocks
+        .iter()
+        .filter(|b| b.at.starts_with(&format!("{BLOCK}/")))
+        .collect();
+    assert_eq!(parts.len(), 5);
+    for b in parts {
+        assert_eq!(b.notes_at, diagram.notes_at, "{}", b.at);
+        assert_eq!(b.section, "Design", "{}", b.at);
+    }
+    let earlier = place(
+        &doc,
+        vec![
+            note("edge:API->Cache", "API server -> Cache"),
+            note("node:DB", "Database"),
+        ],
+    );
+    let html = nitpickrs::review::render("plan.md", &doc, &earlier, 600, 600);
+    let svg_end = html.find("</svg></div>").expect("the diagram");
+    let first = html
+        .find("<aside class=\"earlier\">")
+        .expect("an earlier note");
+    assert_eq!(first, svg_end + "</svg></div>".len());
+    assert_eq!(html.matches("<aside class=\"earlier\">").count(), 2);
+}

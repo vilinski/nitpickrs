@@ -12,6 +12,7 @@
 //! - An image shows only its alt text.
 //! - Each top-level heading starts a flat `<section class="block">` that holds its content.
 //!   A table is in a `<div class="table-wrap">`, and each line of a code block is a `<span class="code-line">`.
+//! - A fenced `mermaid` block is a diagram block with an inline SVG (see [`crate::diagram`]).
 //! - A table cell has the class `left`, `center` or `right` when the alignment row sets one.
 //!
 //! Every block element has `data-at` (the address), `data-q` (the first [`QUOTE_CHARS`]
@@ -19,11 +20,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use crate::page::escape;
 
 mod code;
+mod mermaid;
 mod output;
 mod section;
 use output::Op;
@@ -74,6 +76,8 @@ struct Renderer {
     section_open: bool,
     /// The state of the open code block or metadata block.
     code: code::Code,
+    /// The open Mermaid block and the count of Mermaid blocks.
+    mermaid: mermaid::Mermaid,
     /// The open blocks. The text goes to the last one.
     targets: Vec<usize>,
     /// The address of the nearest heading above.
@@ -169,12 +173,7 @@ impl Renderer {
     }
 
     fn start_block(&mut self, kind: &'static str, tag: &str, class: Option<&'static str>) -> usize {
-        let n = self.counts.entry(kind).or_insert(0);
-        *n += 1;
-        let at = match &self.section {
-            Some(section) => format!("{section}/{kind}{n}"),
-            None => format!("{kind}{n}"),
-        };
+        let at = self.next_at(kind);
         self.new_block(at, tag, class)
     }
 
@@ -214,6 +213,7 @@ impl Renderer {
             self.start_section(None);
         }
         match event {
+            Event::Text(s) if self.in_mermaid() => self.mermaid_text(&s),
             Event::Text(s) if self.code != code::Code::Outside => self.code_text(&s),
             Event::Start(tag) => self.start(tag),
             Event::End(tag) => self.end(tag),
@@ -269,6 +269,11 @@ impl Renderer {
                     self.html("<blockquote>");
                 }
                 self.quote_depth += 1;
+            }
+            Tag::CodeBlock(CodeBlockKind::Fenced(info))
+                if self.quote_depth == 0 && mermaid::is_mermaid(&info) =>
+            {
+                self.start_mermaid();
             }
             Tag::CodeBlock(_) | Tag::MetadataBlock(_) => {
                 self.code = code::Code::BetweenLines;
@@ -346,6 +351,7 @@ impl Renderer {
                 }
                 self.plain(" ");
             }
+            TagEnd::CodeBlock if self.in_mermaid() => self.end_mermaid(),
             TagEnd::CodeBlock | TagEnd::MetadataBlock(_) => {
                 self.end_code();
                 self.html("</code>");
