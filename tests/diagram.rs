@@ -89,12 +89,8 @@ fn all_three_types_give_each_node_and_edge_an_address() {
             "h2:States/diagram1/edge:Open->[*]",
         ]
     );
-    // The whole diagram has its source as text, as a code block: its quote is the start.
-    assert_eq!(
-        text(&doc, "h2:Design/diagram1"),
-        "flowchart LR API[API server] --> Cache[(Cache)] API --> DB[Database] API --> Cache Cache -->|miss| DB"
-    );
     // The quote of a node is its label; an edge has its label or `<from> -> <to>`.
+    assert_eq!(text(&doc, "h2:Design/diagram1"), "");
     assert_eq!(text(&doc, "h2:Design/diagram1/node:API"), "API server");
     assert_eq!(
         text(&doc, "h2:Design/diagram1/edge:API->Cache#2"),
@@ -136,12 +132,10 @@ fn all_three_types_give_each_node_and_edge_an_address() {
         "h2:Review flow/diagram1",
         "h2:States/diagram1",
     ] {
-        let start = format!("<div class=\"code-block diagram-block\" data-at=\"{at}\" data-q=\"");
-        let tag = doc.html.find(&start).expect("diagram block");
-        assert!(
-            doc.html[tag..]
-                .contains("\" tabindex=\"0\"><span class=\"diagram-lang\">mermaid</span><svg ")
-        );
+        assert!(doc.html.contains(&format!(
+            "<div class=\"code-block diagram-block\" data-at=\"{at}\" tabindex=\"0\">\
+             <span class=\"diagram-lang\">mermaid</span><svg "
+        )));
     }
 }
 

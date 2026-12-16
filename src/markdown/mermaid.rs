@@ -51,8 +51,6 @@ impl Renderer {
         let at = self.next_at("diagram");
         if let Ok(rendered) = diagram::render(&source, &at, self.mermaid.count) {
             self.new_block(at, "div", Some("code-block diagram-block"));
-            // The note on the whole diagram quotes the start of the source, as for a code block.
-            self.plain(&source);
             self.html("<span class=\"diagram-lang\">mermaid</span>");
             self.html(&rendered.svg);
             self.end_block("div");

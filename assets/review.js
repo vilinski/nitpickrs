@@ -62,34 +62,13 @@
 		return svg ? [...svg.querySelectorAll("[data-at]")].filter((x) => x.getAttribute("data-at") === at) : [b];
 	}
 
-	// The shapes of a node: the transparent box of the node lies over them.
-	function shapes(b) {
-		if (!b.sh) {
-			const all = [...b.ownerSVGElement.querySelectorAll("rect,ellipse,polygon,circle,path")]
-				.filter((x) => !x.hasAttribute("data-at") && !x.closest(".edge,defs,.dot"));
-			b.sh = [];
-			twins(b).forEach((h) => {
-				const r = h.getBBox();
-				all.forEach((x) => {
-					const q = x.getBBox();
-					const cx = q.x + q.width / 2 - r.x;
-					const cy = q.y + q.height / 2 - r.y;
-					if (cx > 0 && cx < r.width && cy > 0 && cy < r.height && q.width > r.width / 2 && q.width < r.width + 2) { b.sh.push(x); }
-				});
-			});
-		}
-		return b.sh;
-	}
-
-	// Sets a class on the shapes of a node: "hov" under the pointer, "sel" for the open card.
+	// "hov" under the pointer, "card-here" for the open card: on all parts of a node or an edge.
 	function paint(b, cls, on) {
-		if (b && b.classList.contains("node-hit")) { shapes(b).forEach((x) => x.classList.toggle(cls, on)); }
+		if (b) { twins(b).forEach((x) => x.classList.toggle(cls, on)); }
 	}
 
 	function here(on) {
-		if (!open) { return; }
-		open.block.classList.toggle(HERE, on);
-		paint(open.block, "sel", on);
+		if (open) { paint(open.block, HERE, on); }
 	}
 
 	// A block with a note in the queue has the class "noted". A node or an edge also gets a dot:
@@ -254,11 +233,12 @@
 		}
 	}
 
-	// The node under the pointer lights up.
+	// The node or the edge under the pointer lights up.
 	let hov = null;
 	document.addEventListener("mouseover", (e) => {
 		const t = e.target.it || e.target;
-		const n = t.classList && t.classList.contains("node-hit") ? twins(t)[0] : null;
+		const b = t.closest && t.closest("[data-at]");
+		const n = b && b.ownerSVGElement ? twins(b)[0] : null;
 		if (n !== hov) {
 			paint(hov, "hov", false);
 			paint(n, "hov", true);

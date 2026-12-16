@@ -68,8 +68,8 @@ pre code{font:inherit}
 .code-line::before{counter-increment:n;content:counter(n);display:inline-block;width:24px;padding-right:12px;text-align:right;color:#77777b}
 .diagram-block{position:relative;display:flex;justify-content:center;padding-block:20px}
 .diagram-block svg{max-width:100%;height:auto}
-svg .hov{fill:#2c2c2e;stroke:#88888b}
-svg .sel{stroke:#56c5c7;stroke-width:1.5px}
+.node.hov :is(rect,polygon,ellipse,circle,path){fill:#2c2c2e;stroke:#88888b}
+.node.card-here :is(rect,polygon,ellipse,circle,path){stroke:#56c5c7;stroke-width:1.5px}
 .edge.card-here .edgePath{stroke:#56c5c7;stroke-width:2px}
 .edge.card-here+g polygon{fill:#56c5c7;stroke:#56c5c7}
 .dot{cursor:pointer}
