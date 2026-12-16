@@ -1,6 +1,6 @@
 # nitpickrs: interactive dialogs and annotation for coding agents
 
-Status: version 0.2.0 is released (tag `v0.2.0`). Steps 3, 4 and 7 are done. Steps 1, 5 and 6 are open. Origin: brainstorm 2026-12-09.
+Status: version 0.2.0 is released (tag `v0.2.0`). Steps 1, 3, 4 and 7 are done. Steps 5 and 6 are open. Origin: brainstorm 2026-12-09.
 
 Not checked:
 - ngterm on a real ngterm. Only the name table and the unit tests cover it.
@@ -219,7 +219,6 @@ Exit codes: 0 answered or reviewed, 2 dismissed, 3 no terminal found or overlay 
 Render a flowchart, sequence and state diagram with `mermaid-rs-renderer`. Check that nodes and
 edges carry stable ids or labels in the SVG. If not, map nodes by label text, or patch the
 crate output. Result decides how diagram annotation works.
-Status: open.
 
 Status: done (mermaid#01, 2026-12-16).
 The test is `tests/diagram_spike.rs`; the fixtures and its expected lines are in `tests/fixtures/diagram_spike/`.
