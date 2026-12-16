@@ -1,7 +1,9 @@
 //! Tests of the `review` page.
 //!
-//! The behaviour of the page script runs in `review_harness.js` (needs Node.js: without it
-//! that test is skipped). The markup is checked here.
+//! The page script runs in `review_harness.js`. It needs Node.js in PATH: the test fails
+//! without it. The markup is checked here.
+
+mod common;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -17,23 +19,27 @@ fn root() -> PathBuf {
 
 #[test]
 fn page_script_collects_and_sends_the_notes() {
-    let out = match Command::new("node")
+    let out = Command::new("node")
         .arg(root().join("tests/review_harness.js"))
         .arg(root().join("assets/bridge.js"))
         .arg(root().join("assets/review.js"))
         .output()
-    {
-        Ok(out) => out,
-        Err(e) => {
-            eprintln!("skipped: node is not available ({e})");
-            return;
-        }
-    };
+        .unwrap_or_else(|e| {
+            panic!(
+                "Node.js not found: cannot start `node` ({e}); \
+                 the review page checks need it in PATH"
+            )
+        });
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+#[test]
+fn page_script_test_fails_without_node() {
+    common::assert_fails_without_node("page_script_collects_and_sends_the_notes");
 }
 
 const SRC: &str = "## A\n\npara one\n\n- item one\n- item two\n\n| H |\n|---|\n| c1 |\n| c2 |\n";
