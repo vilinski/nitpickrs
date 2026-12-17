@@ -1,4 +1,4 @@
-//! Live tests of notes on a Mermaid diagram in the `review` page. The scenario mode `diagram`
+//! Live tests of notes on a Mermaid diagram in the `review` page. The scenario mode `diagramNotes`
 //! of `review_scenario.js` clicks nodes, an edge label, a dot and the free area of the diagram
 //! by script. It measures the dots and the computed colors, and it sends its report as the text
 //! of the last note. A failed step becomes a note `scenario error: ...`.
@@ -12,7 +12,7 @@ use super::assert_no_session_left;
 use super::harness::{Live, fixture_path};
 use super::review::{assert_closed, assert_note, notes, output};
 
-const FIXTURE: &str = "live-diagram.md";
+const FIXTURE: &str = "live-diagram-notes.md";
 const EARLIER: &str = "live-diagram-notes.json";
 const FLOW: &str = "h2:Flow/diagram1";
 const ACCENT: &str = "rgb(86, 197, 199)";
@@ -33,7 +33,7 @@ fn run() -> Run {
         "review",
         &session,
         FIXTURE,
-        Some("diagram"),
+        Some("diagramNotes"),
         &["--timeout", "40", "--notes", &earlier],
     );
     let out = output(&a, 0, "reviewed");

@@ -6,6 +6,8 @@
 //! Each id gets the prefix of the diagram, and a `url(#id)` stays only when the id is in the
 //! same SVG.
 //! The cleaner also gives each node and edge its `data-at` and `data-q`.
+//! An edge is a `<g class="edge">` around its path, and its label gets the mark itself.
+//! A node is a `<g class="node">` around its shape and its label text (see [`super::shape`]).
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -14,6 +16,7 @@ use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
+use super::shape::{self, NodeBox, Top};
 use super::theme::{EDGE_LABEL_FILL, EDGE_LABEL_TEXT, FONT};
 use crate::page::escape;
 
@@ -84,21 +87,6 @@ pub struct Mark {
     pub q: String,
 }
 
-/// The box of a node. The cleaner puts a transparent rectangle with the mark of the node on it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Hit {
-    /// The address and the quote of the node.
-    pub mark: Mark,
-    /// The left side.
-    pub x: f32,
-    /// The top side.
-    pub y: f32,
-    /// The width.
-    pub width: f32,
-    /// The height.
-    pub height: f32,
-}
-
 /// What the cleaner adds to the SVG.
 #[derive(Debug)]
 pub struct Marks<'a> {
@@ -106,8 +94,8 @@ pub struct Marks<'a> {
     pub number: usize,
     /// The mark of each edge. The edge `edge-N` of the renderer gets the mark at index N.
     pub edges: &'a [Mark],
-    /// The box of each node.
-    pub nodes: &'a [Hit],
+    /// The box of each node that the renderer draws, in draw order.
+    pub nodes: &'a [NodeBox],
 }
 
 /// One open element of the output.
@@ -117,6 +105,8 @@ struct Open {
     group: bool,
     /// The element is in the label of an edge.
     label: bool,
+    /// The index of the element in the top-level elements, when it is one.
+    top: Option<usize>,
 }
 
 /// Cleans the SVG of the renderer.
@@ -133,6 +123,7 @@ pub fn clean(svg: &str, marks: &Marks<'_>) -> Result<String, quick_xml::Error> {
         marks,
         open: Vec::new(),
         skip: 0,
+        tops: Vec::new(),
     };
     let mut reader = Reader::from_str(svg);
     loop {
@@ -173,6 +164,8 @@ struct Cleaner<'a> {
     open: Vec<Open>,
     /// The depth inside an element that is removed with its content.
     skip: usize,
+    /// The elements directly in the root `svg`.
+    tops: Vec<Top>,
 }
 
 impl Cleaner<'_> {
@@ -247,6 +240,14 @@ impl Cleaner<'_> {
         let path_of = (name == "path").then(|| edge_mark(value("id"))).flatten();
         let label_of = edge_mark(value("data-edge-id")).filter(|_| path_of.is_none());
         let label = label_of.is_some() || self.open.last().is_some_and(|o| o.label);
+        let top = (self.open.len() == 1).then(|| {
+            self.tops.push(Top {
+                start: self.out.len(),
+                end: self.out.len(),
+                bounds: shape::bounds(&name, &attrs),
+            });
+            self.tops.len() - 1
+        });
 
         if let Some(mark) = path_of {
             self.out.push_str("<g class=\"edge\"");
@@ -278,12 +279,14 @@ impl Cleaner<'_> {
             if path_of.is_some() {
                 self.out.push_str("</g>");
             }
+            self.end_top(top);
         } else {
             self.out.push('>');
             self.open.push(Open {
                 name,
                 group: path_of.is_some(),
                 label,
+                top,
             });
         }
         Ok(())
@@ -329,25 +332,39 @@ impl Cleaner<'_> {
             return;
         };
         if open.name == "svg" && self.open.is_empty() {
-            self.node_hits();
+            self.group_nodes();
         }
         let _ = write!(self.out, "</{}>", open.name);
         if open.group {
             self.out.push_str("</g>");
         }
+        self.end_top(open.top);
     }
 
-    /// A transparent rectangle with the mark of the node on each node box.
-    fn node_hits(&mut self) {
-        for hit in self.marks.nodes {
-            let _ = write!(
-                self.out,
-                "<rect class=\"node-hit\" x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" \
-                 fill=\"transparent\"",
-                hit.x, hit.y, hit.width, hit.height
-            );
-            push_mark(&mut self.out, &hit.mark);
-            self.out.push_str("/>");
+    /// Sets the end of a top-level element.
+    fn end_top(&mut self, top: Option<usize>) {
+        if let Some(t) = top.and_then(|i| self.tops.get_mut(i)) {
+            t.end = self.out.len();
+        }
+    }
+
+    /// Puts the elements of each node with an address into a `<g class="node">` with its mark.
+    fn group_nodes(&mut self) {
+        // The runs come last node first, so each insert is behind the next one.
+        for run in shape::runs(&self.tops, self.marks.nodes) {
+            let Some(mark) = self.marks.nodes.get(run.node).and_then(|n| n.mark.as_ref()) else {
+                continue;
+            };
+            let (Some(first), Some(last)) = (self.tops.get(run.first), self.tops.get(run.last))
+            else {
+                continue;
+            };
+            let (start, end) = (first.start, last.end);
+            let mut open = String::from("<g class=\"node\"");
+            push_mark(&mut open, mark);
+            open.push('>');
+            self.out.insert_str(end, "</g>");
+            self.out.insert_str(start, &open);
         }
     }
 }
@@ -361,74 +378,4 @@ fn push_mark(out: &mut String, mark: &Mark) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn run(svg: &str) -> String {
-        let edges = [Mark {
-            at: "d/edge:A->B".into(),
-            q: "go".into(),
-        }];
-        clean(
-            svg,
-            &Marks {
-                number: 3,
-                edges: &edges,
-                nodes: &[],
-            },
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn removes_elements_with_their_content() {
-        let out = run(
-            "<svg><script>alert(1)</script><foreignObject><div>x</div></foreignObject>\
-             <a href=\"https://x\"><text>link</text></a><text>ok</text></svg>",
-        );
-        assert_eq!(out, "<svg><text>ok</text></svg>");
-    }
-
-    #[test]
-    fn removes_unsafe_attributes_and_foreign_urls() {
-        let out = run("<svg><rect onclick=\"x()\" style=\"fill:red\" href=\"#a\" \
-             fill=\"url(https://x/y.svg#a)\" stroke=\"red\" xlink:href=\"#a\"/></svg>");
-        assert_eq!(out, "<svg><rect stroke=\"red\"/></svg>");
-    }
-
-    #[test]
-    fn prefixes_ids_and_their_urls() {
-        let out = run(
-            "<svg><defs><marker id=\"arrow-0\"><path d=\"M0 0\"/></marker></defs>\
-             <path marker-end=\"url(#arrow-0)\" fill=\"url(#gone)\"/></svg>",
-        );
-        assert_eq!(
-            out,
-            "<svg><defs><marker id=\"d3-arrow-0\"><path d=\"M0 0\"/></marker></defs>\
-             <path marker-end=\"url(#d3-arrow-0)\"/></svg>"
-        );
-    }
-
-    #[test]
-    fn escapes_text_again() {
-        let out = run("<svg><text>&lt;script&gt; &amp; &#65;&unknown;</text></svg>");
-        assert_eq!(out, "<svg><text>&lt;script&gt; &amp; A</text></svg>");
-    }
-
-    #[test]
-    fn marks_an_edge_and_its_label() {
-        let out = run(
-            "<svg><path id=\"edge-0\" data-edge-id=\"edge-0\" d=\"M 0 0\" stroke=\"#fff\"/>\
-             <rect data-edge-id=\"edge-0\" x=\"1\" fill=\"#fff\" fill-opacity=\"0\"/>\
-             <g data-edge-id=\"edge-0\"><text fill=\"#000\">go</text></g></svg>",
-        );
-        assert_eq!(
-            out,
-            "<svg><g class=\"edge\" data-at=\"d/edge:A-&gt;B\" data-q=\"go\">\
-             <path d=\"M 0 0\" fill=\"none\" stroke=\"transparent\" stroke-width=\"12\"/>\
-             <path id=\"d3-edge-0\" d=\"M 0 0\" stroke=\"#fff\"/></g>\
-             <rect x=\"1\" fill=\"#080809\" stroke=\"none\" data-at=\"d/edge:A-&gt;B\" data-q=\"go\"/>\
-             <g data-at=\"d/edge:A-&gt;B\" data-q=\"go\"><text fill=\"#939395\">go</text></g></svg>"
-        );
-    }
-}
+mod tests;

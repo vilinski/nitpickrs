@@ -293,7 +293,7 @@ const DIAGRAM_SCRIPT: &str = "<script>\n\
 
 #[test]
 fn review_diagram_page_has_dots_and_earlier_notes() {
-    let doc = markdown::render(&fixture("live-diagram.md"));
+    let doc = markdown::render(&fixture("live-diagram-notes.md"));
     let placed = place(
         &doc,
         vec![

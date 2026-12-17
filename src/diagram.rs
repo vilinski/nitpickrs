@@ -8,6 +8,7 @@
 
 pub mod address;
 pub mod clean;
+pub mod shape;
 pub mod theme;
 
 use std::collections::BTreeMap;
@@ -19,7 +20,8 @@ use mermaid_rs_renderer::{
 };
 
 use crate::markdown::{QUOTE_CHARS, collapse};
-use clean::{Hit, Mark, Marks};
+use clean::{Mark, Marks};
+use shape::NodeBox;
 
 /// A node or an edge of a rendered diagram.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +105,13 @@ fn draw(source: &str) -> Result<(Graph, Layout, String), DiagramError> {
     graph.subgraph_classes.clear();
     graph.edge_styles.clear();
     graph.edge_style_default = None;
+    if graph.kind == DiagramKind::Flowchart {
+        for edge in &mut graph.edges {
+            if let Some(label) = &mut edge.label {
+                *label = unquote(label).to_owned();
+            }
+        }
+    }
     let theme = theme::theme();
     let config = theme::layout();
     let layout = compute_layout(&graph, &theme, &config);
@@ -127,13 +136,13 @@ fn labels(graph: &Graph, layout: &Layout) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The nodes in source order, and the boxes on which they can be picked.
+/// The nodes in source order, and the box of each node that the renderer draws, in draw order.
 fn nodes(
     graph: &Graph,
     layout: &Layout,
     labels: &BTreeMap<String, String>,
     block: &str,
-) -> (Vec<Item>, Vec<Hit>) {
+) -> (Vec<Item>, Vec<NodeBox>) {
     let order: Vec<&String> = if graph.kind == DiagramKind::Sequence {
         graph.sequence_participants.iter().collect()
     } else {
@@ -141,36 +150,51 @@ fn nodes(
         ids.sort_by_key(|id| graph.node_order.get(*id).copied().unwrap_or(usize::MAX));
         ids
     };
+    let items: Vec<Item> = order
+        .into_iter()
+        .filter(|id| layout.nodes.get(*id).is_some_and(|n| !n.hidden))
+        .filter_map(|id| {
+            Some(Item {
+                at: address::node(block, id)?,
+                text: labels.get(id).cloned().unwrap_or_else(|| id.clone()),
+            })
+        })
+        .collect();
+    let mark_of = |id: &str| {
+        let at = address::node(block, id)?;
+        items.iter().find(|i| i.at == at).map(mark)
+    };
+    // The renderer draws the nodes in the order of `layout.nodes`, then the footboxes of a
+    // sequence diagram.
     let footboxes: &[NodeLayout] = match &layout.diagram {
         DiagramData::Sequence(s) => &s.footboxes,
         _ => &[],
     };
-    let mut items = Vec::new();
-    let mut hits = Vec::new();
-    for id in order {
-        let (Some(at), Some(node)) = (address::node(block, id), layout.nodes.get(id)) else {
-            continue;
-        };
-        if node.hidden {
-            continue;
-        }
-        let item = Item {
-            at,
-            text: labels.get(id).cloned().unwrap_or_else(|| id.clone()),
-        };
-        let boxes = std::iter::once(node).chain(footboxes.iter().filter(|f| &f.id == id));
-        for b in boxes {
-            hits.push(Hit {
-                mark: mark(&item),
-                x: b.x,
-                y: b.y,
-                width: b.width,
-                height: b.height,
-            });
-        }
-        items.push(item);
-    }
-    (items, hits)
+    let boxes = layout
+        .nodes
+        .values()
+        .filter(|n| !n.hidden && n.anchor_subgraph.is_none())
+        .chain(footboxes)
+        .map(|n| NodeBox {
+            mark: mark_of(&n.id),
+            x: n.x,
+            y: n.y,
+            width: n.width,
+            height: n.height,
+        })
+        .collect();
+    (items, boxes)
+}
+
+/// The label without one pair of surrounding `"`.
+///
+/// mermaid-rs-renderer keeps the quote marks of a label such as `A -->|"text"| B`.
+fn unquote(label: &str) -> &str {
+    let trimmed = label.trim();
+    trimmed
+        .strip_prefix('"')
+        .and_then(|l| l.strip_suffix('"'))
+        .unwrap_or(label)
 }
 
 /// The edges in source order. The edge at index N is `edge-N` in the SVG.
@@ -208,5 +232,80 @@ fn mark(item: &Item) -> Mark {
     Mark {
         at: item.at.clone(),
         q: q.trim_end().to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quoted_edge_label_loses_its_quote_marks() {
+        let rendered = render("flowchart LR\n  A -->|\"text\"| B\n", "d", 1).unwrap();
+        let edge = rendered
+            .items
+            .iter()
+            .find(|i| i.at == "d/edge:A->B")
+            .unwrap();
+        assert_eq!(edge.text, "text");
+        assert_eq!(mark(edge).q, "text");
+        assert!(rendered.svg.contains(">text</tspan>"), "{}", rendered.svg);
+        assert!(!rendered.svg.contains("&quot;"), "{}", rendered.svg);
+    }
+
+    #[test]
+    fn unquote_strips_one_pair_only() {
+        assert_eq!(unquote("\"a\""), "a");
+        assert_eq!(unquote("\"\"a\"\""), "\"a\"");
+        assert_eq!(unquote("\"a"), "\"a");
+        assert_eq!(unquote("a \"b\""), "a \"b\"");
+        assert_eq!(unquote("\""), "\"");
+    }
+
+    /// The number of `<g class="node">` groups with the address, and the elements in them.
+    fn groups(svg: &str, at: &str) -> Vec<String> {
+        let open = format!("<g class=\"node\" data-at=\"{at}\"");
+        svg.match_indices(&open)
+            .map(|(i, _)| {
+                let rest = &svg[i..];
+                let end = rest.find("</text></g>").map_or(rest.len(), |e| e + 11);
+                rest[..end].to_owned()
+            })
+            .collect()
+    }
+
+    /// A node id, the name of its shape element and the count of its groups.
+    type Expected<'a> = &'a [(&'a str, &'a str, usize)];
+
+    #[test]
+    fn each_node_shape_and_label_is_in_a_node_group() {
+        let cases: [(&str, Expected); 3] = [
+            (
+                "flowchart LR\n  A{Decide} --> B((Round))\n  B --> C[Box]\n",
+                &[("A", "<polygon", 1), ("B", "<circle", 1), ("C", "<rect", 1)],
+            ),
+            (
+                "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : go\n  Busy --> [*]\n",
+                &[("Idle", "<rect", 1), ("Busy", "<rect", 1)],
+            ),
+            (
+                "sequenceDiagram\n  participant A as Alice\n  A->>B: hi\n",
+                // A participant has a box at the top and at the bottom.
+                &[("A", "<rect", 2), ("B", "<rect", 2)],
+            ),
+        ];
+        for (source, nodes) in cases {
+            let svg = render(source, "d", 1).unwrap().svg;
+            assert!(!svg.contains("node-hit"), "{svg}");
+            for (id, shape, count) in nodes {
+                let groups = groups(&svg, &format!("d/node:{id}"));
+                assert_eq!(groups.len(), *count, "{id} in {svg}");
+                for g in groups {
+                    let inner = &g[g.find('>').unwrap_or(0) + 1..];
+                    assert!(inner.starts_with(shape), "{id}: {g}");
+                    assert!(g.contains("<text "), "{id}: {g}");
+                }
+            }
+        }
     }
 }
