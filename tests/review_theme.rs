@@ -204,7 +204,8 @@ fn each_variable_in_use_is_defined() {
         all.extend(used(&svg));
     }
     assert!(all.contains("--acc"), "{all:?}");
-    assert!(all.contains("--dg-nf"), "{all:?}");
+    // A rectangle node has the default color blue.
+    assert!(all.contains("--dg-bf"), "{all:?}");
     for name in &all {
         assert!(defined.contains(name), "var({name}) has no value");
     }
@@ -270,6 +271,20 @@ const OLD_DARK: [(&str, &str); 36] = [
     ("--dg-lt", "#939395"),
 ];
 
+/// The dark colors of the node schemes (color by meaning). They came after the light theme.
+const NEW_DARK: [(&str, &str); 10] = [
+    ("--dg-bf", "#15243a"),
+    ("--dg-bs", "#4d8fe0"),
+    ("--dg-gf", "#14301f"),
+    ("--dg-gs", "#4cc267"),
+    ("--dg-af", "#38290f"),
+    ("--dg-as", "#e0a83a"),
+    ("--dg-vf", "#271f3d"),
+    ("--dg-vs", "#a585f0"),
+    ("--dg-pf", "#3a1a24"),
+    ("--dg-ps", "#f07595"),
+];
+
 fn resolve<'a>(p: &'a Palette, colors: &'a BTreeMap<String, String>, name: &str) -> &'a str {
     if let Some(value) = colors.get(name) {
         return value;
@@ -288,12 +303,16 @@ fn resolve<'a>(p: &'a Palette, colors: &'a BTreeMap<String, String>, name: &str)
 #[test]
 fn the_dark_theme_keeps_each_old_color() {
     let p = review();
-    for (name, old) in OLD_DARK {
-        assert_eq!(resolve(&p, &p.dark, name), old, "{name}");
+    for (name, old) in OLD_DARK.iter().chain(&NEW_DARK) {
+        assert_eq!(resolve(&p, &p.dark, name), *old, "{name}");
     }
     assert_eq!(resolve(&p, &p.dark, "--dg-lf"), "#080809");
     // Each dark color of the page is in the list, so no old color is left out.
-    let listed: BTreeSet<&str> = OLD_DARK.iter().map(|(name, _)| *name).collect();
+    let listed: BTreeSet<&str> = OLD_DARK
+        .iter()
+        .chain(&NEW_DARK)
+        .map(|(name, _)| *name)
+        .collect();
     for name in p.dark.keys() {
         assert!(listed.contains(name.as_str()), "{name}");
     }

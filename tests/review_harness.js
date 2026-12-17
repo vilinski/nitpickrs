@@ -189,7 +189,7 @@ function diagram(e) {
   const D = "h2:Flow/diagram1";
   const edge = { "data-at": D + "/edge:A->B", "data-q": "notes" };
   const node = (id, at, q, y, kids) => e("g", { id, class: "node", bbox: "10 " + y + " 80 30", "data-at": D + "/node:" + at, "data-q": q }, kids);
-  const shape = (id, y) => e("rect", { id, x: 10, y, width: 80, height: 30, fill: "#232325", stroke: "#47474b" });
+  const shape = (id, y) => e("rect", { id, x: 10, y, width: 80, height: 30, fill: "var(--dg-bf)", stroke: "var(--dg-bs)" });
   const svg = e("svg", { id: "svg", width: 200, height: 220, viewBox: "0 0 200 220" }, [
     e("rect", { id: "bg", x: 0, y: 0, width: 200, height: 220, fill: "#080809" }),
     e("defs", {}, [e("marker", {}, [e("path", { id: "marker-path", d: "M 0,0 L 10,5" })])]),

@@ -8,6 +8,7 @@
 //! The first element that is not in the box of the current or of the next node ends the search.
 
 use super::clean::Mark;
+use super::colors::Paint;
 
 /// The box of a node that the renderer draws, in draw order.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +23,8 @@ pub struct NodeBox {
     pub width: f32,
     /// The height.
     pub height: f32,
+    /// The colors of the node.
+    pub paint: Paint,
 }
 
 /// A distance in pixels by which an element can go out of the box of its node.
@@ -160,6 +163,7 @@ mod tests {
             y,
             width: 10.0,
             height: 10.0,
+            paint: Paint::default(),
         }
     }
 

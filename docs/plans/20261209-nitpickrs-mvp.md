@@ -411,6 +411,36 @@ The renderer puts the shape and the label of each node into `<g class="node" dat
 The page script puts the hover and the open-card class on that group, and CSS colors its shapes.
 The diagram block quotes the start of its Mermaid source in `data-q`.
 
+The nodes have the color by meaning (diagramcolor#01).
+The cleaner sets the scheme color of each node from its shape, in 1 place for the 3 diagram types:
+
+- Flowchart: a rectangle is blue, a cylinder green, a diamond amber and a stadium violet. Each other shape is blue.
+- State: each named state is blue. The start dot and the end dot stay grey.
+- Sequence: the participants get blue, green, amber, violet and pink, then the order starts again. The top box and the bottom box of 1 participant have the same color.
+
+The palette is in `assets/review.css` as `--dg-<color><f|s>` with `light-dark()`:
+
+| Color | Dark fill | Dark border | Light fill | Light border |
+|---|---|---|---|---|
+| blue | #15243a | #4d8fe0 | #e8f1fd | #4a86d8 |
+| green | #14301f | #4cc267 | #e6f5ea | #3f9a5a |
+| amber | #38290f | #e0a83a | #fdf2de | #c98a1b |
+| violet | #271f3d | #a585f0 | #f1eafb | #8a63d2 |
+| pink | #3a1a24 | #f07595 | #fbe8ed | #c9506e |
+
+Author colors win.
+The `classDef`, `class`, `:::` and `style` lines of a flowchart or a state diagram can set the fill, the border and the text color of a node.
+The cleaner decides each of the 3 colors on its own.
+A color that fails the check does not go into the SVG, and the node keeps the scheme color for that property.
+An author color equal to a theme color stays as written.
+The check accepts these forms:
+
+- `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa`.
+- `rgb()`, `rgba()`, `hsl()` and `hsla()` with only digits, dots, percent signs, commas, spaces and slashes inside.
+- The CSS color names of a fixed list.
+
+The stroke width, the dash pattern, the links, the subgraph styles and the edge styles of the source do not go into the SVG.
+
 ### 6. bb plugin
 TypeScript plugin with `bb.agents.registerTool` that runs the binary and returns the JSON.
 Check first that a plugin can run a blocking process and show the page. bb on Linux is alpha

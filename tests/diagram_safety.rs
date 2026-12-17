@@ -148,7 +148,7 @@ fn pages() -> Vec<(String, String)> {
 fn hostile_labels_links_and_init_do_not_reach_the_page() {
     let doc = render(HOSTILE);
     let svgs = svgs(&doc.html);
-    assert_eq!(svgs.len(), 3, "each hostile diagram renders");
+    assert_eq!(svgs.len(), 4, "each hostile diagram renders");
     for svg in &svgs {
         for tag in [
             "<script",
@@ -192,12 +192,69 @@ fn hostile_labels_links_and_init_do_not_reach_the_page() {
     assert!(all.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(all.contains("&lt;/text&gt;&lt;script&gt;alert(10)&lt;/script&gt;"));
     assert!(all.contains("Safe &amp; sound"));
-    // The page fonts and colors win over `%%{init}%%` and `style`.
-    assert!(!all.contains("#f00"));
+    // The page fonts win over `%%{init}%%`.
     for font in svgs.iter().flat_map(|s| elements(s)).flat_map(|e| e.attrs) {
         if font.0 == "font-family" {
             assert!(font.1.starts_with("-apple-system, "), "{}", font.1);
         }
+    }
+}
+
+/// The fill and the stroke of the first shape in the node group of `id`.
+fn paint(svg: &str, id: &str) -> (String, String) {
+    let list = elements(svg);
+    let end = format!("/node:{id}");
+    let group = list
+        .iter()
+        .position(|e| {
+            e.name == "g"
+                && e.attrs
+                    .iter()
+                    .any(|(n, v)| n == "data-at" && v.ends_with(&end))
+        })
+        .unwrap_or_else(|| panic!("no node {id} in {svg}"));
+    let get = |name: &str| {
+        list[group + 1]
+            .attrs
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or_else(String::new, |(_, v)| v.clone())
+    };
+    (get("fill"), get("stroke"))
+}
+
+#[test]
+fn a_checked_author_color_wins_and_a_failed_one_leaves_the_scheme_color() {
+    let html = render(HOSTILE).html;
+    let svgs = svgs(&html);
+    let (flow, colors) = (svgs[0], svgs[3]);
+    let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    assert_eq!(paint(flow, "A"), pair("var(--dg-bf)", "#f00"));
+    assert_eq!(paint(flow, "B"), pair("var(--dg-bf)", "var(--dg-bs)"));
+    for id in ["U", "R", "Q", "V", "J", "W", "L"] {
+        assert_eq!(
+            paint(colors, id),
+            pair("var(--dg-bf)", "var(--dg-bs)"),
+            "{id}"
+        );
+    }
+    for (id, fill) in [
+        ("H", "#12ab34"),
+        ("G", "rgb(10, 20, 30)"),
+        ("S", "hsl(200, 50%, 40%)"),
+        ("N", "teal"),
+    ] {
+        assert_eq!(paint(colors, id), pair(fill, "var(--dg-bs)"), "{id}");
+    }
+    for bad in [
+        "url(http",
+        "red;x",
+        "&lt;script",
+        "javascript:",
+        "notacolor",
+        "1 1 1 1",
+    ] {
+        assert!(!colors.contains(bad), "{bad} in {colors}");
     }
 }
 

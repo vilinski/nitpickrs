@@ -434,9 +434,9 @@
   // ---- diagramNotes: tests/fixtures/live-diagram-notes.md with tests/fixtures/live-diagram-notes.json ----
 
   const FLOW = "h2:Flow/diagram1";
-  // The fill of a node box: the cleaner maps the renderer color to this theme variable.
+  // The fill of a rectangle node: the cleaner writes the blue scheme color of its shape.
   // The scenario finds a box by it, not by a class of the page script.
-  const NODE_FILL = "var(--dg-nf)";
+  const NODE_FILL = "var(--dg-bf)";
 
   function dots() { return Array.from(document.querySelectorAll("#doc svg .dot")); }
 
@@ -605,11 +605,19 @@
     $("send").click();
   }
 
-  // ---- theme: tests/fixtures/live-diagram-notes.md without earlier notes ----
+  // ---- theme: tests/fixtures/live-diagram-theme.md without earlier notes ----
 
-  // The elements whose colors the theme test compares: a node box, an edge label and a dot.
+  // The first shape in the group of the node `id`.
+  function shapeOf(id) {
+    return block(FLOW + "/node:" + id).querySelector(":scope > :not(text)");
+  }
+
+  // The elements whose colors the theme test compares: a blue node, a green cylinder, a node
+  // with author colors, an edge label and a dot.
   const THEME_PROBES = {
     node: function () { return nodeBox("Fix"); },
+    cylinder: function () { return shapeOf("Store"); },
+    author: function () { return shapeOf("Owner"); },
     edgeLabel: function () { return document.querySelector('#doc svg text[fill="var(--dg-lt)"]'); },
     dot: function () { return dots()[0]; },
   };

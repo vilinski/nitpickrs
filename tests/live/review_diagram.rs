@@ -18,8 +18,10 @@ const FLOW: &str = "h2:Flow/diagram1";
 
 /// The colors of `docs/design/review-diagram.html` in 1 theme, as the page computes them.
 pub struct Colors {
-    /// The fill and the stroke of a plain node.
+    /// The fill and the stroke of a plain rectangle node: blue.
     pub plain: (&'static str, &'static str),
+    /// The fill and the stroke of a plain cylinder node: green.
+    pub cylinder: (&'static str, &'static str),
     /// The fill and the stroke of a node under the pointer.
     pub hover: (&'static str, &'static str),
     /// The color of a dot and of the open node.
@@ -28,17 +30,23 @@ pub struct Colors {
 
 /// The dark colors of a diagram.
 pub const DARK: Colors = Colors {
-    plain: ("rgb(35, 35, 37)", "rgb(71, 71, 75)"),
+    plain: ("rgb(21, 36, 58)", "rgb(77, 143, 224)"),
+    cylinder: ("rgb(20, 48, 31)", "rgb(76, 194, 103)"),
     hover: ("rgb(44, 44, 46)", "rgb(136, 136, 139)"),
     accent: "rgb(86, 197, 199)",
 };
 
 /// The light colors of a diagram.
 pub const LIGHT: Colors = Colors {
-    plain: ("rgb(245, 245, 247)", "rgb(174, 174, 178)"),
+    plain: ("rgb(232, 241, 253)", "rgb(74, 134, 216)"),
+    cylinder: ("rgb(230, 245, 234)", "rgb(63, 154, 90)"),
     hover: ("rgb(232, 232, 237)", "rgb(142, 142, 147)"),
     accent: "rgb(0, 119, 125)",
 };
+
+/// The fill and the stroke of the node with author colors in both themes:
+/// `classDef hot fill:#ffd166,stroke:#b5651d` in `tests/fixtures/live-diagram-theme.md`.
+pub const AUTHOR: (&str, &str) = ("rgb(255, 209, 102)", "rgb(181, 101, 29)");
 
 /// The colors of the theme that the page reports. The page follows the system theme.
 fn theme(report: &Value) -> &'static Colors {

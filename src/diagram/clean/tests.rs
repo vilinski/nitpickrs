@@ -1,6 +1,7 @@
 //! Unit tests of the SVG cleaner.
 
 use super::*;
+use crate::diagram::colors::Paint;
 
 fn run(svg: &str) -> String {
     let edges = [Mark {
@@ -95,6 +96,7 @@ fn node(at: &str, x: f32, y: f32, size: f32) -> NodeBox {
         y,
         width: size,
         height: size,
+        paint: Paint::default(),
     }
 }
 
@@ -149,6 +151,7 @@ fn a_node_without_an_address_gets_no_group() {
         y: 0.0,
         width: 10.0,
         height: 10.0,
+        paint: Paint::default(),
     }];
     let out = clean(
         "<svg><circle cx=\"5\" cy=\"5\" r=\"5\"/></svg>",

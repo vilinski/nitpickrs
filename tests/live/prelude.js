@@ -65,7 +65,7 @@ const npLive = (function (SESSION_ID) {
   function colorsOf(el) {
     if (!el) { return null; }
     const c = getComputedStyle(el);
-    return { color: c.color, background: c.backgroundColor, fill: c.fill };
+    return { color: c.color, background: c.backgroundColor, fill: c.fill, stroke: c.stroke };
   }
 
   // The computed colors of the body and of each probe. A probe is a function that finds 1 element.

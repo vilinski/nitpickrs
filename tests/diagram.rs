@@ -210,9 +210,11 @@ fn init_does_not_change_the_theme_or_the_fonts() {
     }
     assert_eq!(plain.svg, themed.svg);
     let colors: BTreeSet<&str> = values(&plain.svg, "fill").into_iter().collect();
+    // The rectangle is blue and the cylinder is green.
     for color in [
         "var(--dg-pg)",
-        "var(--dg-nf)",
+        "var(--dg-bf)",
+        "var(--dg-gf)",
         "var(--dg-ln)",
         "var(--dg-tx)",
         "var(--dg-lt)",
@@ -220,7 +222,8 @@ fn init_does_not_change_the_theme_or_the_fonts() {
     ] {
         assert!(colors.contains(color), "no fill {color} in {colors:?}");
     }
-    assert!(values(&plain.svg, "stroke").contains(&"var(--dg-ns)"));
+    let strokes = values(&plain.svg, "stroke");
+    assert!(strokes.contains(&"var(--dg-bs)") && strokes.contains(&"var(--dg-gs)"));
     for font in values(&plain.svg, "font-family") {
         assert!(
             font.starts_with("-apple-system, BlinkMacSystemFont"),
@@ -269,7 +272,7 @@ fn each_fill_and_stroke_is_a_theme_variable_and_no_hex_color() {
             }
         }
     }
-    for name in ["pg", "nf", "ns", "ln", "tx", "lt", "lf"] {
+    for name in ["pg", "bf", "bs", "ns", "ln", "tx", "lt", "lf"] {
         assert!(used.contains(&format!("var(--dg-{name})")), "{used:?}");
     }
 }

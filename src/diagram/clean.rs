@@ -356,7 +356,8 @@ impl Cleaner<'_> {
         }
     }
 
-    /// Puts the elements of each node with an address into a `<g class="node">` with its mark.
+    /// Puts the elements of each node with an address into a `<g class="node">` with its mark,
+    /// and writes the colors of the node into them (see [`super::colors::Paint::apply`]).
     fn group_nodes(&mut self) {
         // The runs come last node first, so each insert is behind the next one.
         for run in shape::runs(&self.tops, self.marks.nodes) {
@@ -368,11 +369,15 @@ impl Cleaner<'_> {
                 continue;
             };
             let (start, end) = (first.start, last.end);
-            let mut open = String::from("<g class=\"node\"");
-            push_mark(&mut open, mark);
-            open.push('>');
-            self.out.insert_str(end, "</g>");
-            self.out.insert_str(start, &open);
+            let Some(paint) = self.marks.nodes.get(run.node).map(|n| &n.paint) else {
+                continue;
+            };
+            let mut group = String::from("<g class=\"node\"");
+            push_mark(&mut group, mark);
+            group.push('>');
+            group.push_str(&paint.apply(&self.out[start..end]));
+            group.push_str("</g>");
+            self.out.replace_range(start..end, &group);
         }
     }
 }

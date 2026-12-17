@@ -1,10 +1,26 @@
 //! Checks of the design reference `docs/design/review-diagram.html`.
-//! The page shows a Mermaid diagram in the review page in 5 states.
+//! The page shows a Mermaid diagram in the review page in 5 states, and 1 diagram of each type
+//! with the node colors.
 
 use std::fs;
 
 const STATES: [&str; 5] = ["plain", "hover", "card-node", "card-edge", "dot"];
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
+/// The colors of the author node in the flowchart example: fill, border and text.
+const AUTHOR: [&str; 3] = ["#ffd166", "#b5651d", "#1d1d1f"];
+/// The scheme colors of the nodes: the name, the light hex and the dark hex.
+const PALETTE: [(&str, &str, &str); 10] = [
+    ("bf", "#e8f1fd", "#15243a"),
+    ("bs", "#4a86d8", "#4d8fe0"),
+    ("gf", "#e6f5ea", "#14301f"),
+    ("gs", "#3f9a5a", "#4cc267"),
+    ("af", "#fdf2de", "#38290f"),
+    ("as", "#c98a1b", "#e0a83a"),
+    ("vf", "#f1eafb", "#271f3d"),
+    ("vs", "#8a63d2", "#a585f0"),
+    ("pf", "#fbe8ed", "#3a1a24"),
+    ("ps", "#c9506e", "#f07595"),
+];
 
 fn page() -> String {
     fs::read_to_string(concat!(
@@ -77,15 +93,54 @@ fn the_diagram_follows_the_system_theme_and_has_no_hex_color_in_the_svg() {
     let page = page();
     assert!(page.contains("@media (prefers-color-scheme: dark)"));
     let svg = &page[page.find("<svg").expect("a diagram")..];
+    // Only the author node has hex colors: the node Worker of the flowchart example.
     for attribute in ["fill=\"#", "stroke=\"#"] {
-        assert!(!svg.contains(attribute), "{attribute}");
+        for (i, _) in svg.match_indices(attribute) {
+            let value = &svg[i + attribute.len() - 1..];
+            let value = &value[..value.find('"').expect("closed value")];
+            assert!(AUTHOR.contains(&value), "{attribute}{value}");
+            let group = &svg[svg[..i].rfind("<g ").expect("a node group")..i];
+            assert!(
+                group.contains("/node:Worker\""),
+                "{attribute}{value} in {group}"
+            );
+        }
     }
-    assert!(svg.contains("fill=\"var(--dg-nf)\""));
+    for color in AUTHOR {
+        assert!(svg.contains(&format!("=\"{color}\"")), "{color}");
+    }
+    for var in ["bf", "bs", "gf", "gs", "af", "as", "vf", "vs", "pf", "ps"] {
+        assert!(svg.contains(&format!("\"var(--dg-{var})\"")), "{var}");
+    }
+}
+
+#[test]
+fn the_page_has_the_palette_in_both_themes_and_1_diagram_of_each_type() {
+    let page = page();
+    let dark = &page[page
+        .find("@media (prefers-color-scheme: dark)")
+        .expect("dark")..];
+    let light = &page[..page.len() - dark.len()];
+    for (var, light_hex, dark_hex) in PALETTE {
+        assert!(
+            light.contains(&format!("--dg-{var}: {light_hex};")),
+            "{var}"
+        );
+        assert!(dark.contains(&format!("--dg-{var}: {dark_hex};")), "{var}");
+    }
+    for kind in ["flowchart", "sequence", "state"] {
+        assert_eq!(
+            page.matches(&format!("data-example=\"{kind}\"")).count(),
+            1,
+            "{kind}"
+        );
+    }
 }
 
 #[test]
 fn the_page_has_no_external_resource_and_no_em_dash() {
-    let page = page();
+    // A marker of an SVG edge points to an id in the same SVG with `url(#`.
+    let page = page().replace("url(#", "");
     for bad in [
         "src=",
         "<link",
@@ -104,4 +159,51 @@ fn the_page_has_no_external_resource_and_no_em_dash() {
             "the page has a URL with {scheme}"
         );
     }
+}
+
+/// The value of the CSS variable `--<name>` in the first `:root{` line of `css`.
+fn root_var<'a>(css: &'a str, name: &str) -> &'a str {
+    let root = css
+        .lines()
+        .find(|l| l.starts_with(":root{"))
+        .expect("a :root line");
+    let start = root
+        .find(&format!("--{name}:"))
+        .unwrap_or_else(|| panic!("no --{name}"))
+        + name.len()
+        + 3;
+    let rest = &root[start..];
+    &rest[..rest.find([';', '}']).expect("the end of the value")]
+}
+
+#[test]
+fn the_review_css_has_the_palette_and_keeps_the_line_and_text_colors() {
+    let css = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/review.css"))
+        .expect("the review styles exist");
+    for (var, light, dark) in PALETTE {
+        assert_eq!(
+            root_var(&css, &format!("dg-{var}")),
+            format!("light-dark({light},{dark})"),
+            "{var}"
+        );
+    }
+    for (var, value) in [
+        ("dg-ln", "var(--dm)"),
+        ("dg-tx", "var(--fg)"),
+        ("dg-lt", "var(--mut)"),
+        ("dg-lf", "var(--bg)"),
+    ] {
+        assert_eq!(root_var(&css, var), value, "{var}");
+    }
+}
+
+#[test]
+fn the_design_page_and_the_plan_have_the_color_by_meaning() {
+    assert!(page().contains("#15243a"));
+    let plan = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/plans/20261209-nitpickrs-mvp.md"
+    ))
+    .expect("the plan exists");
+    assert!(plan.contains("color by meaning"));
 }

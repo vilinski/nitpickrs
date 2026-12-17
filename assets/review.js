@@ -70,7 +70,7 @@
 		const r = p ? p.getPointAtLength(p.getTotalLength() / 2) : block.getBBox();
 		const d = document.createElementNS(svg.namespaceURI, "circle");
 		const set = { class: "dot", cx: p ? r.x : r.x + r.width, cy: r.y, r: 4, fill: "var(--acc)" };
-		Object.keys(set).forEach((k) => d.setAttribute(k, set[k]));
+		for (const k in set) { d.setAttribute(k, set[k]); }
 		d.it = block;
 		svg.appendChild(d);
 		block.dot = d;
@@ -155,7 +155,7 @@
 		if (block.tagName === "LI") {
 			block.insertBefore(card, block.querySelector(":scope > ul, :scope > ol"));
 		} else if (block.tagName === "TR") {
-			// The wrapper scrolls, so the card goes after it, not into it.
+			// The wrapper scrolls: the card goes after it.
 			const wrap = block.closest(".table-wrap");
 			wrap.parentNode.insertBefore(card, wrap.nextSibling);
 		} else {
@@ -169,7 +169,7 @@
 		commit();
 		here(false);
 		const entry = notes.find((e) => e.block === block && (e.note.quote || "") === quote) || null;
-		open = { block: block, at: block.getAttribute("data-at"), quote: quote, entry: entry };
+		open = { block, at: block.getAttribute("data-at"), quote, entry };
 		here(true);
 		const name = nameOf(block);
 		$("card-at").textContent = name === quote ? "" : name;
@@ -186,7 +186,7 @@
 	function submit(done) {
 		if (sent) { return; }
 		sent = true;
-		nitpick.call("session.overlay.submit", { value: JSON.stringify({ done: done, notes: all() }) },
+		nitpick.call("session.overlay.submit", { value: JSON.stringify({ done, notes: all() }) },
 			"send the notes", "Send failed: ", () => { sent = false; });
 	}
 
@@ -271,21 +271,21 @@
 				openCard(t, t.getAttribute("data-q") || "");
 			}
 		} else if (e.key === "Escape") {
-			// While an input method composes text, Escape only cancels the composition.
+			// During an IME composition, Escape only cancels it.
 			if (e.isComposing) { return; }
 			e.preventDefault();
 			onEscape();
 		}
 	});
 
-	// The terminal closes the page at its deadline, so the page sends its notes itself before.
+	// The terminal closes the page at its deadline: send the notes before it.
 	if (nitpick.host) {
 		const t = parseFloat(main.getAttribute("data-timeout"));
 		const idle = parseFloat(main.getAttribute("data-idle"));
 		const due = t > 0 ? (t - Math.min(10, t / 2)) * 1000 : Infinity;
 		const limit = idle > 0 ? idle * 1000 : Infinity;
 		let last = performance.now();
-		// A scroll of an inner element does not bubble, so the listeners capture.
+		// Inner scrolls do not bubble: capture them.
 		["keydown", "input", "mousedown", "selectionchange", "scroll", "wheel"].forEach((type) => {
 			document.addEventListener(type, () => { last = performance.now(); }, { capture: true, passive: true });
 		});

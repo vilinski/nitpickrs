@@ -1,5 +1,4 @@
-// The bridge to the terminal, the panel fit and the theme menu. The script is in the head,
-// so the stored theme applies before the first paint.
+// Terminal bridge, panel fit and theme menu. It runs in the head: the stored theme applies before the first paint.
 const nitpick = (() => {
 	"use strict";
 	const host = window.agterm || window.ngterm;
@@ -9,7 +8,7 @@ const nitpick = (() => {
 		if (err) { err.textContent = text; }
 	};
 
-	// A failed request shows its text in the error line, then calls onFail (optional).
+	// A failure shows in the error line, then calls onFail.
 	function call(cmd, args, action, failed, onFail) {
 		const fail = (text) => {
 			show(text);
@@ -17,7 +16,7 @@ const nitpick = (() => {
 		};
 		if (!host) { fail(NO_HOST + " Cannot " + action + "."); return; }
 		try {
-			const r = host.request(cmd, { args: args });
+			const r = host.request(cmd, { args });
 			if (r && r.catch) { r.catch((e) => fail(failed + e)); }
 		} catch (e) {
 			fail(failed + e);
@@ -36,13 +35,13 @@ const nitpick = (() => {
 		return out;
 	}
 
-	// agterm has 1 page zoom for all HTML overlays, so the first usable zoom is the own zoom.
+	// agterm has 1 zoom for all HTML overlays: use the first usable one.
 	const zoomOf = (tree) => {
 		const o = overlays(tree, []).find((o) => o && typeof o.zoom === "number" && isFinite(o.zoom) && o.zoom > 0);
 		return o ? o.zoom : 1;
 	};
 
-	// The panel height is the body height times the zoom. An older run must not overwrite a newer one.
+	// Panel height is body height times zoom. Only the newest run applies.
 	let lastHeight = -1;
 	let run = 0;
 	function fit() {
@@ -92,7 +91,7 @@ const nitpick = (() => {
 		const gear = make("button", { type: "button", title: "Theme", "aria-label": "Theme", "aria-haspopup": "menu" }, slot);
 		gear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke-width="3" stroke-dasharray="3.34"/><circle cx="12" cy="12" r="5" stroke-width="2"/></svg>';
 		const list = make("div", { role: "menu", "aria-label": "Theme" }, slot);
-		// The top bar is sticky, so a plain focus() would scroll the page to the top.
+		// The top bar is sticky: a plain focus() scrolls to the top.
 		const go = (b) => b.focus({ preventScroll: true });
 		const open = (on) => {
 			list.hidden = !on;
@@ -123,7 +122,7 @@ const nitpick = (() => {
 				go(items[(items.indexOf(document.activeElement) + step) % 3]);
 			}
 		});
-		// The window sees each click and key first, so an open menu takes the first Escape.
+		// The window gets each event first: an open menu takes the first Escape.
 		window.addEventListener("click", (e) => {
 			if (!e.target.closest("#theme")) { open(false); }
 		}, true);
@@ -138,5 +137,5 @@ const nitpick = (() => {
 	}
 	if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", menu); } else { menu(); }
 
-	return { host: host, call: call, dismiss: dismiss, watchSize: watchSize };
+	return { host, call, dismiss, watchSize };
 })();

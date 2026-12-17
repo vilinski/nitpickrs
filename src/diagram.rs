@@ -8,10 +8,12 @@
 
 pub mod address;
 pub mod clean;
+pub mod colors;
+pub mod repair;
 pub mod shape;
 pub mod theme;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use mermaid_rs_renderer::layout::DiagramData;
@@ -21,6 +23,7 @@ use mermaid_rs_renderer::{
 
 use crate::markdown::{QUOTE_CHARS, collapse};
 use clean::{Mark, Marks};
+use colors::{Author, Paint};
 use shape::NodeBox;
 
 /// A node or an edge of a rendered diagram.
@@ -68,10 +71,10 @@ pub enum DiagramError {
 /// Returns a [`DiagramError`] for a syntax error, a diagram type that nitpickrs does not
 /// render, a panic of the renderer, or an SVG that is not well-formed.
 pub fn render(source: &str, block: &str, number: usize) -> Result<Rendered, DiagramError> {
-    let (graph, layout, svg) =
+    let (graph, layout, svg, authors) =
         catch_unwind(AssertUnwindSafe(|| draw(source))).map_err(|_| DiagramError::Panic)??;
     let labels = labels(&graph, &layout);
-    let (mut items, nodes) = nodes(&graph, &layout, &labels, block);
+    let (mut items, nodes) = nodes(&graph, &layout, &labels, &authors, block);
     let edges = edges(&layout, &labels, block);
     let marks: Vec<Mark> = edges.iter().map(mark).collect();
     let svg = clean::clean(
@@ -86,8 +89,15 @@ pub fn render(source: &str, block: &str, number: usize) -> Result<Rendered, Diag
     Ok(Rendered { svg, items })
 }
 
+/// What [`draw`] returns: the graph, the layout, the SVG of the renderer and the checked
+/// author colors of each node id.
+type Drawn = (Graph, Layout, String, HashMap<String, Author>);
+
 /// Parses, lays out and draws the source with the fixed theme.
-fn draw(source: &str) -> Result<(Graph, Layout, String), DiagramError> {
+///
+/// The renderer gets no style of the source. Only the checked author colors of the nodes
+/// stay, and the cleaner writes them into the SVG (see [`colors`]).
+fn draw(source: &str) -> Result<Drawn, DiagramError> {
     let parsed = parse_mermaid(source).map_err(|e| DiagramError::Parse(e.to_string()))?;
     let mut graph = parsed.graph;
     if !matches!(
@@ -96,7 +106,13 @@ fn draw(source: &str) -> Result<(Graph, Layout, String), DiagramError> {
     ) {
         return Err(DiagramError::Kind(format!("{:?}", graph.kind)));
     }
-    // Links and styles of the source do not reach the SVG. `parsed.init_config` is not used.
+    let authors = if graph.kind == DiagramKind::Sequence {
+        HashMap::new()
+    } else {
+        colors::authors(source, &graph.node_classes)
+    };
+    // Links and styles of the source do not reach the renderer. `parsed.init_config` is not
+    // used.
     graph.node_links.clear();
     graph.class_defs.clear();
     graph.node_classes.clear();
@@ -114,9 +130,10 @@ fn draw(source: &str) -> Result<(Graph, Layout, String), DiagramError> {
     }
     let theme = theme::theme();
     let config = theme::layout();
-    let layout = compute_layout(&graph, &theme, &config);
+    let mut layout = compute_layout(&graph, &theme, &config);
+    repair::repair(graph.direction, &mut layout);
     let svg = render_svg(&layout, &theme, &config);
-    Ok((graph, layout, svg))
+    Ok((graph, layout, svg, authors))
 }
 
 /// The label of each node id: the lines of the layout, or the label of the source.
@@ -141,6 +158,7 @@ fn nodes(
     graph: &Graph,
     layout: &Layout,
     labels: &BTreeMap<String, String>,
+    authors: &HashMap<String, Author>,
     block: &str,
 ) -> (Vec<Item>, Vec<NodeBox>) {
     let order: Vec<&String> = if graph.kind == DiagramKind::Sequence {
@@ -170,6 +188,17 @@ fn nodes(
         DiagramData::Sequence(s) => &s.footboxes,
         _ => &[],
     };
+    let paint = |n: &NodeLayout| {
+        let index = graph
+            .sequence_participants
+            .iter()
+            .position(|p| *p == n.id)
+            .unwrap_or(0);
+        Paint {
+            scheme: colors::scheme(graph.kind, n.shape, index),
+            author: authors.get(&n.id).cloned().unwrap_or_default(),
+        }
+    };
     let boxes = layout
         .nodes
         .values()
@@ -181,6 +210,7 @@ fn nodes(
             y: n.y,
             width: n.width,
             height: n.height,
+            paint: paint(n),
         })
         .collect();
     (items, boxes)

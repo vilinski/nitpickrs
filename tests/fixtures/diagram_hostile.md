@@ -37,3 +37,24 @@ stateDiagram-v2
     S1 --> S2: <foreignObject><div onclick=alert(11)>x</div></foreignObject>
     S2 --> [*]
 ```
+
+## Colors
+
+Each style of the first row fails the color check. The second row holds valid author colors.
+
+```mermaid
+flowchart LR
+    U[Url] --> R[Semicolon] --> Q[Quote] --> V[Variable] --> J[Script] --> W[Word] --> L[Long]
+    H[Hex] --> G[Rgb] --> S[Hsl] --> N[Name]
+    style U fill:url(http://x/y)
+    style R fill:red;x
+    style Q fill:"><script>
+    style V fill:var(--dg-ln)
+    style J fill:javascript:x
+    style W fill:notacolor
+    style L fill:rgb(1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 )
+    style H fill:#12ab34
+    style G fill:rgb(10, 20, 30)
+    style S fill:hsl(200, 50%, 40%)
+    style N fill:teal
+```

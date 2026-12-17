@@ -2,7 +2,8 @@
 //!
 //! The first run clicks the gear and then Light, Dark, System and Dark by script. After each
 //! choice it records the theme attribute of `html`, the stored value and the computed colors of
-//! the body, and on the review page of a diagram node, an edge label and a dot.
+//! the body, and on the review page of a blue node, a green cylinder, a node with author colors,
+//! an edge label and a dot.
 //! It also checks that the choice keeps the state of the page, so no reload happened.
 //! The second run reports the theme at the start of a new page, and then it sets the stored value
 //! back to the value before the first run, because a file page may share its storage with the
@@ -16,7 +17,7 @@ use super::assert_no_session_left;
 use super::harness::{Ask, Live};
 use super::parse_report;
 use super::review::{assert_closed, notes, output};
-use super::review_diagram::{DARK, LIGHT};
+use super::review_diagram::{AUTHOR, DARK, LIGHT};
 
 /// The choices of the first run, with the expected attribute and the expected stored value.
 const STEPS: [(&str, Option<&str>, &str); 4] = [
@@ -48,7 +49,8 @@ const REVIEW: Expected = Expected {
         ("rgb(29, 29, 31)", "rgb(245, 245, 247)"),
         ("rgb(212, 212, 213)", "rgb(4, 4, 5)"),
     ],
-    probes: &["node", "edgeLabel", "dot"],
+    // The author node has the same colors in both themes, so it is not in this list.
+    probes: &["node", "cylinder", "edgeLabel", "dot"],
 };
 
 /// True when the page could not read the storage. The agterm overlay of a file page throws a
@@ -126,17 +128,28 @@ fn assert_first_run(r: &Value, want: &Expected) {
     );
 }
 
-/// The colors of the diagram: the node box and the dot are exactly the design colors.
+/// The fill and the stroke of a probe.
+fn paint(probe: &Value) -> (&str, &str) {
+    (
+        probe["fill"].as_str().unwrap_or_default(),
+        probe["stroke"].as_str().unwrap_or_default(),
+    )
+}
+
+/// The colors of the diagram: the blue node, the green cylinder, the node with author colors
+/// and the dot are exactly the design colors. System has the colors of the system theme
+/// (see [`assert_first_run`]).
 fn assert_diagram(r: &Value) {
     for (mode, c) in [("Light", &LIGHT), ("Dark", &DARK)] {
+        let look = &r["look"][mode];
+        assert_eq!(paint(&look["node"]), c.plain, "blue node in {mode}: {r}");
         assert_eq!(
-            r["look"][mode]["node"]["fill"], c.plain.0,
-            "node in {mode}: {r}"
+            paint(&look["cylinder"]),
+            c.cylinder,
+            "green cylinder in {mode}: {r}"
         );
-        assert_eq!(
-            r["look"][mode]["dot"]["fill"], c.accent,
-            "dot in {mode}: {r}"
-        );
+        assert_eq!(paint(&look["author"]), AUTHOR, "author node in {mode}: {r}");
+        assert_eq!(look["dot"]["fill"], c.accent, "dot in {mode}: {r}");
     }
 }
 
@@ -240,7 +253,7 @@ fn ask_theme_menu_changes_the_colors_without_a_reload() {
 #[test]
 #[ignore = "needs a running agterm"]
 fn review_theme_menu_changes_the_colors_and_the_diagram_without_a_reload() {
-    const FIXTURE: &str = "live-diagram-notes.md";
+    const FIXTURE: &str = "live-diagram-theme.md";
     let mut live = Live::new();
     let session = live.new_session();
     let a = live.run(
