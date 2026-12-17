@@ -1,6 +1,6 @@
 # nitpickrs: interactive dialogs and annotation for coding agents
 
-Status: version 0.2.0 is released (tag `v0.2.0`). Steps 1, 3, 4 and 7 are done. Step 5 is done after 0.2.0 and is not released yet, but 2 of its live tests wait for the fix of the review of mermaid#02 (see step 5). Step 6 is open. Origin: brainstorm 2026-12-09.
+Status: version 0.2.0 is released (tag `v0.2.0`). Steps 1, 3, 4 and 7 are done. Step 5 is done after 0.2.0 and is not released yet. Step 6 is open. Origin: brainstorm 2026-12-09.
 
 Not checked:
 - ngterm on a real ngterm. Only the name table and the unit tests cover it.
@@ -390,9 +390,9 @@ The page side (mermaid#03): a click on a node or an edge opens the note card bel
 A click on the free area of the diagram gives a note on the whole diagram, with the start of the Mermaid source as the quote.
 The node under the pointer and the node or edge of the open card take the colors of `docs/design/review-diagram.html`.
 Text selection inside the picture and keyboard focus on single nodes are not part of this step.
-The node colors and the quote of the whole diagram need 2 parts of the fix of the review of mermaid#02.
-The renderer puts the shape and the label of each node into `<g class="node" data-at data-q>`, and the diagram block gets `data-q`.
-Until then, the live tests `review_diagram_node_colors_match_the_design` and `review_diagram_whole_diagram_quotes_the_start_of_the_source` fail.
+The renderer puts the shape and the label of each node into `<g class="node" data-at data-q>` (mermaid#06).
+The page script puts the hover and the open-card class on that group, and CSS colors its shapes.
+The diagram block quotes the start of its Mermaid source in `data-q`.
 
 ### 6. bb plugin
 TypeScript plugin with `bb.agents.registerTool` that runs the binary and returns the JSON.
