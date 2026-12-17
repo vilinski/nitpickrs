@@ -418,6 +418,38 @@
     background: var(--ink-action);
   }
 
+  /* Task list item: a read-only checkbox replaces the dot. */
+  .block li:has(> .task)::before {
+    content: none;
+  }
+
+  .task {
+    position: absolute;
+    left: -3px;
+    top: 5px;
+    width: 12px;
+    height: 12px;
+    border: 1px solid var(--ink-action);
+    border-radius: 3px;
+  }
+
+  .task[aria-checked="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .task[aria-checked="true"]::before {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 0;
+    width: 4px;
+    height: 7px;
+    border: solid var(--bg-page);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+
   .inline-code {
     font-family: var(--font-mono);
     font-size: 12px;
@@ -1017,6 +1049,20 @@
         </button>
         <h2>Rollback criteria</h2>
         <p>If 5xx error rate exceeds 0.5% for two consecutive minutes, revert the DNS weight to <span class="inline-code">us-east-1</span> and re-enable writes on the original primary.</p>
+      </section>
+
+      <!-- Block 6: Release checklist (task list with a read-only checkbox) -->
+      <section class="block" data-block="Release checklist">
+        <button class="block-marker" type="button" aria-label="Add note to Release checklist">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/>
+          </svg>
+        </button>
+        <h2>Release checklist</h2>
+        <ul>
+          <li><span class="task" role="checkbox" aria-checked="false" aria-readonly="true"></span>Announce the maintenance window in the status page.</li>
+          <li><span class="task" role="checkbox" aria-checked="true" aria-readonly="true"></span>Take a snapshot of the old primary.</li>
+        </ul>
       </section>
     </main>
 
