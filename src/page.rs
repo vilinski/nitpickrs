@@ -7,9 +7,10 @@ use std::fmt::Write as _;
 
 use crate::question::{Choice, Question};
 
-/// The switch of the color theme and the base colors. Both pages include it first.
-pub(crate) const THEME_CSS: &str = include_str!("../assets/theme.css");
+/// The color theme of both pages: the switch, the base colors and the theme menu.
+const THEME_CSS: &str = include_str!("../assets/theme.css");
 const CSS: &str = include_str!("../assets/page.css");
+/// The terminal bridge, the panel fit and the theme menu of both pages.
 const BRIDGE_JS: &str = include_str!("../assets/bridge.js");
 const JS: &str = include_str!("../assets/page.js");
 
@@ -61,23 +62,20 @@ fn card(out: &mut String, c: &Choice, kind: &str, checked: bool) {
 
 /// Builds a whole HTML document.
 ///
-/// `main` is the body markup with its own `<main>` element. Each `js` part gets its own
-/// `<script>` element, in order, so a later part sees the top-level names of an earlier one.
-pub(crate) fn document(title: &str, css: &[&str], main: &str, js: &[&str]) -> String {
+/// `main` is the body markup with its own `<main>` element. The style starts with the shared
+/// theme, then `css`. The bridge is in the head, so it sets the stored theme before the first
+/// paint, and its top-level names are visible to the page script `js` at the end of the body.
+pub(crate) fn document(title: &str, css: &str, main: &str, js: &str) -> String {
     let mut out = String::new();
     out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
     let _ = writeln!(out, "<title>{}</title>", escape(title));
-    out.push_str("<style>\n");
-    for part in css {
-        out.push_str(part);
-    }
-    out.push_str("</style>\n</head>\n<body>\n");
+    let _ = write!(
+        out,
+        "<style>\n{THEME_CSS}{css}</style>\n<script>\n{BRIDGE_JS}</script>\n</head>\n<body>\n"
+    );
     out.push_str(main);
-    for part in js {
-        let _ = write!(out, "<script>\n{part}</script>\n");
-    }
-    out.push_str("</body>\n</html>\n");
+    let _ = write!(out, "<script>\n{js}</script>\n</body>\n</html>\n");
     out
 }
 
@@ -101,7 +99,7 @@ pub fn render(q: &Question) -> String {
     out.push_str("<textarea id=\"note\" rows=\"3\"></textarea>\n");
     out.push_str("<button id=\"send\" type=\"button\" disabled>Send</button>\n");
     out.push_str("<div id=\"err\" role=\"alert\"></div>\n</main>\n");
-    document(&q.ask, &[THEME_CSS, CSS], &out, &[BRIDGE_JS, JS])
+    document(&q.ask, CSS, &out, JS)
 }
 
 #[cfg(test)]

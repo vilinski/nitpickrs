@@ -195,6 +195,63 @@
     color: var(--ink-action);
   }
 
+  /* Theme menu: System (the default), Light and Dark. A click on the gear opens it. */
+  .theme {
+    position: relative;
+  }
+
+  .theme .btn {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .theme-gear {
+    padding: 0 4px;
+    color: var(--ink-body-muted);
+  }
+
+  .theme .btn:hover,
+  .theme-gear[aria-expanded="true"] {
+    background: var(--border-bar);
+  }
+
+  .theme-gear svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+  }
+
+  .theme-menu {
+    position: absolute;
+    top: 28px;
+    right: 0;
+    z-index: 30;
+    display: grid;
+    min-width: 110px;
+    padding: 4px;
+    background: var(--bg-page);
+    border: 1px solid var(--border-bar);
+    border-radius: 7px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  }
+
+  .theme-menu[hidden] {
+    display: none;
+  }
+
+  .theme-menu .btn {
+    position: relative;
+    padding-left: 24px;
+  }
+
+  .theme-menu [aria-checked="true"]::before {
+    content: "✓";
+    position: absolute;
+    left: 8px;
+    color: var(--accent);
+  }
+
   /* Document area */
   .plan-scroll {
     flex: 1;
@@ -808,6 +865,16 @@
           </svg>
           <span id="countdownText">8:42 left</span>
         </span>
+        <span class="theme">
+          <button class="btn theme-gear" id="themeGear" type="button" title="Theme" aria-label="Theme" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke-width="3" stroke-dasharray="3.34"/><circle cx="12" cy="12" r="5" stroke-width="2"/></svg>
+          </button>
+          <div class="theme-menu" id="themeMenu" role="menu" aria-label="Theme" hidden>
+            <button class="btn" type="button" role="menuitemradio" aria-checked="true">System</button>
+            <button class="btn" type="button" role="menuitemradio" aria-checked="false">Light</button>
+            <button class="btn" type="button" role="menuitemradio" aria-checked="false">Dark</button>
+          </div>
+        </span>
       </div>
     </header>
 
@@ -1052,6 +1119,23 @@
     const addNoteBtn = document.getElementById('addNoteBtn');
     const cancelNoteBtn = document.getElementById('cancelNoteBtn');
     const countdownText = document.getElementById('countdownText');
+    const themeGear = document.getElementById('themeGear');
+    const themeMenu = document.getElementById('themeMenu');
+
+    // The theme menu shows its look only: a choice moves the check mark.
+    themeGear.addEventListener('click', function () {
+      themeMenu.hidden = !themeMenu.hidden;
+      themeGear.setAttribute('aria-expanded', String(!themeMenu.hidden));
+    });
+    themeMenu.querySelectorAll('[role=menuitemradio]').forEach(function (item) {
+      item.addEventListener('click', function () {
+        themeMenu.querySelectorAll('[role=menuitemradio]').forEach(function (other) {
+          other.setAttribute('aria-checked', String(other === item));
+        });
+        themeMenu.hidden = true;
+        themeGear.setAttribute('aria-expanded', 'false');
+      });
+    });
 
     // Live countdown from 8:42
     let remaining = 8 * 60 + 42;

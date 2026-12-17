@@ -10,10 +10,9 @@ use std::fmt::Write as _;
 use crate::answer::Note;
 use crate::earlier::Placed;
 use crate::markdown::Document;
-use crate::page::{THEME_CSS, document, escape};
+use crate::page::{document, escape};
 
 const CSS: &str = include_str!("../assets/review.css");
-const BRIDGE_JS: &str = include_str!("../assets/bridge.js");
 const JS: &str = include_str!("../assets/review.js");
 
 /// The icons of the page, used as `<svg><use href="#i-..."/></svg>`. The symbols carry the
@@ -140,7 +139,7 @@ pub fn render(
             "<span class=\"tt\">{}</span></span><span class=\"tr\">",
             "<span id=\"note-count\">0 notes</span>",
             "<span id=\"countdown\" hidden><svg aria-hidden=\"true\"><use href=\"#i-clock\"/></svg>",
-            "<span id=\"countdown-text\"></span></span></span></header>"
+            "<span id=\"countdown-text\"></span></span><span id=\"theme\"></span></span></header>"
         ),
         escape(title)
     );
@@ -162,6 +161,6 @@ pub fn render(
         "<button id=\"send\" type=\"button\">Send without notes</button>",
         "</div></div>\n</main>\n",
     ));
-    // `review.css` comes after the theme: its dark block sets the dark colors of this page.
-    document(title, &[THEME_CSS, CSS], &main, &[BRIDGE_JS, JS])
+    // `review.css` comes after the theme, so its colors replace the base colors of the theme.
+    document(title, CSS, &main, JS)
 }

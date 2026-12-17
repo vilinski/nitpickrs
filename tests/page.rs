@@ -122,11 +122,36 @@ fn page_follows_the_system_theme_with_the_shared_switch() {
         "the page includes theme.css"
     );
     assert!(html.contains("color-scheme:light dark"));
-    assert!(html.contains("@media(prefers-color-scheme:dark)"));
+    assert!(html.contains("[data-theme=dark]{color-scheme:dark}"));
     // theme.css comes first, so page.css can add to it.
     let at_theme = html.find("color-scheme:light dark").unwrap();
     let at_card = html.find("--card:").unwrap();
     assert!(at_theme < at_card);
+}
+
+#[test]
+fn page_has_the_theme_menu_and_sets_the_stored_theme_in_the_head() {
+    let html = page_of("ask.md");
+    let head = &html[..html.find("</head>").expect("end of head")];
+    // The bridge runs in the head, so the stored theme applies before the first paint.
+    assert!(head.contains("const nitpick"));
+    assert!(head.contains("localStorage.getItem(KEY)"));
+    assert!(head.contains("const KEY = \"nitpickrs.theme\";"));
+    // The page script stays at the end of the body.
+    assert!(html.find("<body>").unwrap() < html.rfind("<script>").unwrap());
+    // The menu: a gear button and 3 radio items.
+    for needle in [
+        "role: \"menu\"",
+        "role: \"menuitemradio\"",
+        "\"aria-haspopup\": \"menu\"",
+        "[\"System\", \"Light\", \"Dark\"]",
+    ] {
+        assert!(head.contains(needle), "{needle}");
+    }
+    // The ask page has no slot, so the box of the menu goes to the top right corner.
+    assert!(!html.contains("id=\"theme\""));
+    assert!(html.contains("body>#theme{position:fixed;top:10px;right:10px"));
+    assert_eq!(html.matches("<script>").count(), 2);
 }
 
 #[test]

@@ -81,6 +81,7 @@ later.
   - Escape: the page asks the terminal to close its own overlay (`session.overlay.close`).
     The outcome is `dismissed` (exit 2), the same as a click on the close button of the panel.
     Escape also works in the note field, and it discards the note.
+    An open theme menu takes the first Escape and closes; the page stays open.
   - A failed Send or a failed Escape keeps the page open and shows the error text.
   - A dismissed page is already closed, so nitpickrs sends no close command for it.
   - The ngterm branch uses the same commands through the name table. It is not checked on a real
@@ -313,9 +314,20 @@ plan: show notes again on matching blocks.
 - **Look (R-16):** the page follows the design `docs/design/review-page.html`: its colors, fonts, spacing and structure.
   - The page follows the system color theme (`prefers-color-scheme`), like the `ask` page (decision of the owner).
     The dark colors are the colors of the design. The light colors are in the light variant of the design.
-  - `assets/theme.css` holds the switch for both pages: `color-scheme:light dark`, the light base colors (text, page, line, muted text, danger) and their dark values for `ask`.
-    `assets/review.css` comes after it and sets its own dark values of these base colors in its dark block, so each page keeps its own dark colors.
-    The light and the dark block of `review.css` define the same names. A diagram gets the colors of the page through the `--dg-` names.
+  - **Theme menu (themeswitch#01):** a gear button at the top right of both pages opens a menu with System (the default), Light and Dark.
+    - The choice sets `data-theme="light"` or `data-theme="dark"` on `html`. System removes the attribute, and the page follows `prefers-color-scheme`, also live.
+    - The choice applies at once to the text and to the diagrams, without a reload. The queue, an open card and the scroll position stay.
+    - The page saves the choice in `localStorage` under the key `nitpickrs.theme`. `assets/bridge.js` reads it in the head, before the first paint.
+      A missing or failing storage does not break the page: it shows System.
+      Known limit: in the agterm overlay, each access to `localStorage` of the file page throws a `SecurityError` (live test, 2026-12-17).
+      So in agterm the choice does not stay for the next page. Each new page starts with System.
+    - The menu has `role="menu"` and 3 `menuitemradio` items. A click outside, a choice and Escape close it. An open menu takes the first Escape.
+    - On the review page the gear sits at the end of the top bar. On the `ask` page it is fixed at the top right.
+  - Each color is one variable with `light-dark(LIGHT,DARK)`. `assets/theme.css` sets `color-scheme:light dark` on `:root`,
+    and `[data-theme=light]` or `[data-theme=dark]` sets one scheme. So one palette serves the 3 modes.
+    `assets/theme.css` holds the base colors (text, page, line, muted text, danger) for `ask`.
+    `assets/review.css` comes after it and sets its own values of these base colors, so each page keeps its own colors.
+    A diagram gets the colors of the page through the `--dg-` names; its SVG has no fixed hex color.
   - These parts of the design are not in the page: the badge "A", the text "Queued for next agent run", all animations and transitions,
     `min-height: 100vh` (the panel fits the height of the page) and the sample text and script.
   - The page is one file without external resources. It does not include `assets/page.css`; only the `ask` page uses that file.
@@ -351,7 +363,8 @@ plan: show notes again on matching blocks.
   Editing changes only the text. The note keeps its place in the queue, its address and its quote.
   Save, Send, the deadline and the opening of another card replace the old text, so a note never goes out twice.
   Cancel, Escape and an empty text field keep the old note. Removing a note closes the card that edits it.
-- **Escape:** it closes an open card and drops its text; a queued note that the card edits stays unchanged.
+- **Escape:** an open theme menu takes the first Escape and closes. After that, the order below applies.
+  Escape closes an open card and drops its text; a queued note that the card edits stays unchanged.
   With an empty queue it closes the page.
   With notes in the queue the first Escape asks, and the second Escape closes the page without sending.
   The close button of the panel closes at once.
@@ -367,8 +380,8 @@ plan: show notes again on matching blocks.
   Raw HTML shows as text, only `http` and `https` links are links, and an image shows its alt text.
   The terminal asks the human and then opens a link in the browser.
 - **Mermaid:** a `mermaid` block shows as an inline SVG diagram (step 5). When it does not render, it shows as a code block with the address `diagram<n>`.
-- **Known limit:** the queue lives only in the page. A reload of the page, for example after a theme change
-  of the terminal, loses it.
+- **Known limit:** the queue lives only in the page. A reload of the page loses it.
+  The theme menu changes the theme without a reload.
 - **Live check (R-11, R-13, R-16, R-19):** the live test covers these points in agterm, and the owner checks none of them by hand:
   - a click on a heading, a paragraph, a list item, a table row and a code block, with the note card at that block;
   - text selection, Send, notes at the deadline, the order of Escape;

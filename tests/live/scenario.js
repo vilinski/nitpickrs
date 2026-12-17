@@ -6,8 +6,11 @@
 (function () {
   "use strict";
   // "answer": report, then send. "second-card": click the second card first. "escape": press Escape.
+  // "theme:<last>": use the theme menu, end with the item <last>, and send the report.
+  // "themeStored:<value>": report the start theme, then set the stored value back to <value>.
   const MODE = "__MODE__";
-  const { waitForFit, zoomOf, bodyHeight } = npLive;
+  const { waitForFit, zoomOf, bodyHeight, themeRun, themeStored } = npLive;
+  const PROBES = { card: function () { return document.querySelector(".card"); } };
 
   function report(s) {
     const send = document.getElementById("send").getBoundingClientRect();
@@ -35,6 +38,22 @@
       // Wait for the page to be loaded, so that Escape reaches a finished page.
       await waitForFit();
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      return;
+    }
+    if (MODE.startsWith("theme:")) {
+      await waitForFit();
+      // A chosen card must stay chosen: the theme changes without a reload.
+      const second = document.querySelectorAll('input[name="q1"]')[1];
+      second.click();
+      const rep = await themeRun(PROBES, MODE.slice(6));
+      rep.kept = second.checked;
+      sendWithNote(JSON.stringify(rep));
+      return;
+    }
+    if (MODE.startsWith("themeStored:")) {
+      const rep = themeStored(PROBES, MODE.slice(12));
+      await waitForFit();
+      sendWithNote(JSON.stringify(rep));
       return;
     }
     const s = await waitForFit();

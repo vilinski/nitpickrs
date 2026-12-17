@@ -54,5 +54,84 @@ const npLive = (function (SESSION_ID) {
     return s;
   }
 
-  return { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit };
+  // ---- The theme menu of both pages (themeswitch#01) ----
+
+  const THEME_KEY = "nitpickrs.theme";
+
+  function stored() {
+    try { return localStorage.getItem(THEME_KEY); } catch (e) { return "error: " + e; }
+  }
+
+  function colorsOf(el) {
+    if (!el) { return null; }
+    const c = getComputedStyle(el);
+    return { color: c.color, background: c.backgroundColor, fill: c.fill };
+  }
+
+  // The computed colors of the body and of each probe. A probe is a function that finds 1 element.
+  function look(probes) {
+    const out = { body: colorsOf(document.body) };
+    Object.keys(probes).forEach(function (k) { out[k] = colorsOf(probes[k]()); });
+    return out;
+  }
+
+  function systemDark() { return matchMedia("(prefers-color-scheme: dark)").matches; }
+
+  // Clicks the gear and then Light, Dark, System and the item `last`, as a person does.
+  // After each choice it records the theme attribute, the stored value and the colors.
+  async function themeRun(probes, last) {
+    const root = document.documentElement;
+    const gear = document.querySelector("#theme > button");
+    const menu = document.querySelector('#theme [role="menu"]');
+    if (!gear || !menu) { throw new Error("no theme menu"); }
+    const rep = {
+      stored: stored(),
+      start: root.getAttribute("data-theme"),
+      systemDark: systemDark(),
+      closedAtStart: menu.hidden,
+      look: { start: look(probes) },
+      steps: [],
+    };
+    for (const name of ["Light", "Dark", "System", last]) {
+      gear.click();
+      const opened = !menu.hidden && gear.getAttribute("aria-expanded") === "true";
+      const items = Array.from(menu.querySelectorAll('[role="menuitemradio"]'));
+      const checked = items.filter(function (b) { return b.getAttribute("aria-checked") === "true"; })
+        .map(function (b) { return b.textContent; });
+      const item = items.find(function (b) { return b.textContent === name; });
+      if (!item) { throw new Error("no menu item " + name); }
+      item.click();
+      await sleep(100);
+      rep.steps.push({
+        name: name,
+        opened: opened,
+        checkedOnOpen: checked,
+        closed: menu.hidden,
+        theme: root.getAttribute("data-theme"),
+        stored: stored(),
+      });
+      rep.look[name] = look(probes);
+    }
+    return rep;
+  }
+
+  // The start state of a second run. Then it sets the stored value back to `original`
+  // ("-" for no value), because a file page may share its storage with the pages of the owner.
+  function themeStored(probes, original) {
+    const rep = {
+      stored: stored(),
+      start: document.documentElement.getAttribute("data-theme"),
+      systemDark: systemDark(),
+      look: look(probes),
+    };
+    try {
+      if (original === "-") { localStorage.removeItem(THEME_KEY); } else { localStorage.setItem(THEME_KEY, original); }
+      rep.restored = stored();
+    } catch (e) {
+      rep.restored = "error: " + e;
+    }
+    return rep;
+  }
+
+  return { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit, themeRun, themeStored };
 })("__SESSION_ID__");

@@ -1,4 +1,5 @@
-//! Runs the page script in a fake page and checks how it sizes the panel.
+//! Runs the page script in a fake page and checks how it sizes the panel and how the theme
+//! menu of the ask page works.
 //!
 //! The cases are in `fit_harness.js`. They need Node.js in PATH:
 //! the test fails without it.

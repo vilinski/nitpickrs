@@ -10,19 +10,12 @@
 	const confirmEl = $("confirm");
 	const sendBtn = $("send");
 	const cardAdd = $("card-add");
-	const HERE = "card-here";
-	const NOTED = "noted";
 
-	// The queue: { block, note: { at, quote?, note } }. The block stays out of the sent notes.
 	const notes = [];
-	// The open card: { block, at, quote, entry }, or null. The entry is the queued note that it edits, or null.
 	let open = null;
 	let sent = false;
 	let confirming = false;
 
-	function clean(s) { return String(s).replace(/\s+/g, " ").trim(); }
-
-	// An element; the text is never markup. The icon is a symbol of the page.
 	function el(tag, cls, text, icon) {
 		const x = document.createElement(tag);
 		x.className = cls;
@@ -31,7 +24,6 @@
 		return x;
 	}
 
-	// The name of the section of a block, or an empty string.
 	function nameOf(block) {
 		const s = block.closest("section");
 		return (s && s.getAttribute("data-name")) || "";
@@ -46,7 +38,6 @@
 		return n;
 	}
 
-	// The notes to send: an edited note keeps its place, a new started note goes last.
 	function all() {
 		const s = started();
 		const list = notes.map((e) => (s && open.entry === e ? s : e.note));
@@ -54,28 +45,23 @@
 		return list;
 	}
 
-	// The elements of a diagram with the same address: an edge and its label, or the 2 boxes of a
-	// participant. The first one stands for all of them.
 	function twins(b) {
 		const svg = b.ownerSVGElement;
 		const at = b.getAttribute("data-at");
 		return svg ? [...svg.querySelectorAll("[data-at]")].filter((x) => x.getAttribute("data-at") === at) : [b];
 	}
 
-	// "hov" under the pointer, "card-here" for the open card: on all parts of a node or an edge.
 	function paint(b, cls, on) {
 		if (b) { twins(b).forEach((x) => x.classList.toggle(cls, on)); }
 	}
 
 	function here(on) {
-		if (open) { paint(open.block, HERE, on); }
+		if (open) { paint(open.block, "card-here", on); }
 	}
 
-	// A block with a note in the queue has the class "noted". A node or an edge also gets a dot:
-	// on the top right corner of the box, or at the middle of the path.
 	function mark(block) {
 		const on = notes.some((e) => e.block === block);
-		block.classList.toggle(NOTED, on);
+		block.classList.toggle("noted", on);
 		const svg = block.ownerSVGElement;
 		if (!svg) { return; }
 		if (block.dot) { block.dot.remove(); block.dot = null; }
@@ -85,13 +71,11 @@
 		const d = document.createElementNS(svg.namespaceURI, "circle");
 		const set = { class: "dot", cx: p ? r.x : r.x + r.width, cy: r.y, r: 4, fill: "var(--acc)" };
 		Object.keys(set).forEach((k) => d.setAttribute(k, set[k]));
-		// A click on the dot acts on its node or edge.
 		d.it = block;
 		svg.appendChild(d);
 		block.dot = d;
 	}
 
-	// The started text replaces the edited note, or becomes a new one. A blank text changes nothing.
 	function commit() {
 		const s = started();
 		if (!s) { return; }
@@ -116,7 +100,6 @@
 		sendBtn.textContent = n === 0 ? "Send without notes" : "Send " + plural(n);
 	}
 
-	// An icon button.
 	function tool(cls, icon, title, text, click) {
 		const b = el("button", cls, "", icon);
 		b.type = "button";
@@ -131,7 +114,6 @@
 		notes.forEach((e, i) => {
 			const n = e.note;
 			const name = nameOf(e.block);
-			// A quote that is not the text of the block comes from a text selection.
 			const li = el("li", "", "", n.quote && n.quote !== e.block.getAttribute("data-q") ? "quote" : "note");
 			if (name) { li.appendChild(el("span", "label", name)); }
 			const t = el("span", "text");
@@ -162,7 +144,6 @@
 		label();
 	}
 
-	// The started text goes into the queue, then the card closes.
 	function add() {
 		if (!started()) { cardNote.focus(); return; }
 		commit();
@@ -178,7 +159,6 @@
 			const wrap = block.closest(".table-wrap");
 			wrap.parentNode.insertBefore(card, wrap.nextSibling);
 		} else {
-			// The card of a node or an edge goes below the diagram.
 			const b = block.closest(".diagram-block") || block;
 			b.parentNode.insertBefore(card, b.nextSibling);
 		}
@@ -188,7 +168,6 @@
 		hideConfirm();
 		commit();
 		here(false);
-		// The same block and quote as a queued note: the card edits that note.
 		const entry = notes.find((e) => e.block === block && (e.note.quote || "") === quote) || null;
 		open = { block: block, at: block.getAttribute("data-at"), quote: quote, entry: entry };
 		here(true);
@@ -211,16 +190,14 @@
 			"send the notes", "Send failed: ", () => { sent = false; });
 	}
 
-	// The click or selection ends: find the block and the quote.
 	function pick(target) {
 		const sel = window.getSelection ? window.getSelection() : null;
-		const text = sel && !sel.isCollapsed && sel.rangeCount > 0 ? clean(sel.toString()) : "";
+		const text = sel && !sel.isCollapsed && sel.rangeCount > 0 ? sel.toString().replace(/\s+/g, " ").trim() : "";
 		if (text !== "") {
 			const node = sel.getRangeAt(0).startContainer;
 			const el = node.nodeType === 1 ? node : node.parentElement;
 			if (!el || el.closest("#card, .earlier")) { return; }
 			const block = el.closest("[data-at]");
-			// A selection in a diagram counts as a click.
 			if (!el.closest("svg")) {
 				if (block) { openCard(block, text); }
 				return;
@@ -233,7 +210,6 @@
 		}
 	}
 
-	// The node or the edge under the pointer lights up.
 	let hov = null;
 	document.addEventListener("mouseover", (e) => {
 		const t = e.target.it || e.target;
@@ -253,7 +229,6 @@
 		setTimeout(() => { pick(target); }, 0);
 	});
 
-	// The button of a section opens the card of its first block. No selection is used.
 	doc.addEventListener("click", (e) => {
 		const marker = e.target.closest && e.target.closest(".block-marker");
 		const first = marker && marker.closest("section").querySelector("[data-at]");
@@ -303,8 +278,7 @@
 		}
 	});
 
-	// The page cannot send after the terminal closes it, so it sends its notes itself:
-	// shortly before the deadline (only with notes), and after the idle time (also without notes).
+	// The terminal closes the page at its deadline, so the page sends its notes itself before.
 	if (nitpick.host) {
 		const t = parseFloat(main.getAttribute("data-timeout"));
 		const idle = parseFloat(main.getAttribute("data-idle"));
@@ -316,7 +290,6 @@
 			document.addEventListener(type, () => { last = performance.now(); }, { capture: true, passive: true });
 		});
 		if (due < Infinity || limit < Infinity) {
-			// The time left runs to the nearer end: the deadline or the idle time.
 			const show = (now) => {
 				const s = Math.max(0, Math.ceil((Math.min(due, last + limit) - now) / 1000));
 				$("countdown-text").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " left";

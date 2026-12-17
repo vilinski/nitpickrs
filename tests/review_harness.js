@@ -28,6 +28,8 @@ class Text {
   get textContent() { return this.data; }
 }
 
+let focusScrolls = 0;
+
 class Element {
   constructor(tag, doc) {
     this.nodeType = 1;
@@ -71,8 +73,13 @@ class Element {
     if (n === "id") { this.id = String(v); }
   }
   hasAttribute(n) { return n in this.attrs; }
+  removeAttribute(n) { delete this.attrs[n]; }
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
-  focus() { this.doc.activeElement = this; }
+  // A focus without `preventScroll` scrolls the page: the harness counts it.
+  focus(o) {
+    this.doc.activeElement = this;
+    if (!(o && o.preventScroll)) { focusScrolls += 1; }
+  }
   scrollIntoView(opts) { this.scrolls.push(opts); }
   insertBefore(node, ref) {
     // As in a browser: a node inserted before itself stays where it is.
@@ -155,6 +162,23 @@ function make(doc, tag, attrs = {}, kids = []) {
   return el;
 }
 
+// Puts a fake localStorage into the context `ctx`. See `load` for the values of `storage`.
+function fakeStorage(ctx, storage) {
+  if (storage === "missing") { return; }
+  if (storage === "throws") {
+    Object.defineProperty(ctx, "localStorage", { get() { throw new Error("SecurityError"); } });
+    return;
+  }
+  const data = storage === "full" ? {} : storage;
+  ctx.localStorage = {
+    getItem: (k) => (k in data ? data[k] : null),
+    setItem: (k, v) => {
+      if (storage === "full") { throw new Error("QuotaExceededError"); }
+      data[k] = String(v);
+    },
+  };
+}
+
 // ---- the page ----
 
 // The section "Flow": a flowchart with the nodes A (Plan) and B (Fix) and the edge A->B
@@ -195,7 +219,9 @@ function diagram(e) {
 // Loads the page. Options: `host` (false: no terminal host), `timeout` (data-timeout),
 // `idle` (data-idle; null leaves the attribute out), `mode` ("ok" or "reject": the answer of submit requests).
 // `diagram` adds the section "Flow" with a flowchart, as `diagram()` builds it.
-function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: withDiagram = false } = {}) {
+// `storage` is the object behind localStorage, "missing" (no localStorage), "throws" (each
+// access throws) or "full" (setItem throws).
+function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: withDiagram = false, storage = {} } = {}) {
   const doc = { activeElement: null, listeners: {}, parentNode: null };
   const e = (tag, attrs, kids) => make(doc, tag, attrs, kids);
   const para = (id, at, q, kids) => e("p", { id, "data-at": at, "data-q": q, tabindex: "0" }, kids);
@@ -237,6 +263,7 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
   const top = e("header", { class: "top-bar" }, [
     e("span", { id: "note-count" }, ["0 notes"]),
     e("span", { id: "countdown", hidden: true }, [e("span", { id: "countdown-text" })]),
+    e("span", { id: "theme" }),
   ]);
   const mainAttrs = { id: "review", "data-timeout": String(timeout) };
   if (idle !== null) { mainAttrs["data-idle"] = String(idle); }
@@ -269,8 +296,11 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
   const intervals = [];
   const selection = { text: "", start: null };
   const windowListeners = {};
+  const windowCapture = {};
   const win = {
-    addEventListener: (n, fn) => { windowListeners[n] = fn; },
+    addEventListener: (n, fn, capture) => {
+      if (capture === true) { (windowCapture[n] = windowCapture[n] || []).push(fn); } else { windowListeners[n] = fn; }
+    },
     getSelection: () => ({
       isCollapsed: selection.text === "",
       rangeCount: selection.text === "" ? 0 : 1,
@@ -282,6 +312,7 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
 
   Object.assign(doc, {
     body,
+    documentElement: new Element("html", doc),
     getElementById: byId,
     createElement: (tag) => new Element(tag, doc),
     createElementNS: (ns, tag) => Object.assign(new Element(tag, doc), { ns }),
@@ -291,20 +322,31 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
       doc.listenerOptions.push({ type, options });
     },
   });
-  const ctx = vm.createContext({
+  const ctx = {
     window: win,
     document: doc,
     performance: { now: () => clock.t },
     setTimeout: (fn) => { timeouts.push(fn); return timeouts.length; },
     setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
-  });
+  };
+  fakeStorage(ctx, storage);
+  vm.createContext(ctx);
   for (const source of sources) { vm.runInContext(source, ctx); }
 
-  // Events bubble from the target to the document.
+  // The capture listeners of the window run first, then the event bubbles from the target to
+  // the document. stopImmediatePropagation stops both.
   function dispatch(target, type, props = {}) {
-    const ev = { type, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...props };
-    for (let n = target; n; n = n.parentNode) {
-      for (const fn of (n.listeners || {})[type] || []) { fn(ev); }
+    const ev = {
+      type, target, defaultPrevented: false, stopped: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopImmediatePropagation() { this.stopped = true; },
+      ...props,
+    };
+    const fns = (windowCapture[type] || []).slice();
+    for (let n = target; n; n = n.parentNode) { fns.push(...((n.listeners || {})[type] || [])); }
+    for (const fn of fns) {
+      if (ev.stopped) { break; }
+      fn(ev);
     }
     return ev;
   }
@@ -1584,6 +1626,198 @@ test("diagram: the rows of the queue show the label, Send gives the address and 
 test("the page fits the panel (watchSize runs)", () => {
   const p = load();
   assert.ok(p.calls.some((c) => c.cmd === "tree"));
+});
+
+// ---- the theme menu of bridge.js ----
+
+const KEY = "nitpickrs.theme";
+const MODES = [["System", null], ["Light", "light"], ["Dark", "dark"]];
+const theme = (p) => p.doc.documentElement.getAttribute("data-theme");
+// The gear, the list and the 3 items in the slot `#theme` of the top bar. The ids "gear" and
+// "item-<name>" let `clickButton` find them.
+function menuOf(p) {
+  const [gear, list] = p.$("theme").children;
+  gear.id = "gear";
+  list.children.forEach((b) => { b.id = "item-" + b.textContent; });
+  return { gear, list, items: list.children };
+}
+const checked = (m) => m.items.map((b) => b.getAttribute("aria-checked"));
+
+test("the bridge builds the theme menu in the slot of the top bar, closed", () => {
+  const p = load();
+  const m = menuOf(p);
+  assert.equal(m.gear.getAttribute("aria-haspopup"), "menu");
+  assert.equal(m.gear.getAttribute("aria-expanded"), "false");
+  assert.equal(m.list.getAttribute("role"), "menu");
+  assert.equal(m.list.hidden, true);
+  assert.deepEqual(m.items.map((b) => [b.getAttribute("role"), b.textContent]),
+    [["menuitemradio", "System"], ["menuitemradio", "Light"], ["menuitemradio", "Dark"]]);
+  assert.equal(theme(p), null, "System is the default");
+});
+
+for (const [name, value] of MODES) {
+  test(`theme ${name}: an item click sets data-theme and keeps the queue and the open card`, () => {
+    const other = value === "dark" ? "light" : "dark";
+    const storage = { [KEY]: other };
+    const p = load({ storage });
+    assert.equal(theme(p), other, "the stored choice applies at start");
+    p.add(p.$("p1"), "first");
+    p.click(p.$("p2"));
+    p.type("draft");
+    const queue = p.queue();
+    const m = menuOf(p);
+    p.click(m.gear);
+    p.clickButton("gear");
+    assert.equal(m.list.hidden, false);
+    assert.equal(m.gear.getAttribute("aria-expanded"), "true");
+    assert.deepEqual(checked(m), MODES.map(([, v]) => String(v === other)));
+    assert.equal(p.focused(), m.items[MODES.findIndex(([, v]) => v === other)]);
+    const item = m.items[MODES.findIndex(([n]) => n === name)];
+    p.click(item);
+    p.clickButton(item.id);
+    assert.equal(theme(p), value);
+    assert.equal(storage[KEY], value || "");
+    assert.equal(m.list.hidden, true, "a choice closes the menu");
+    assert.equal(p.focused(), m.gear);
+    assert.deepEqual(p.queue(), queue, "the queue is the same");
+    assert.equal(p.$("card").hidden, false, "the card stays open");
+    assert.equal(p.$("p2").nextSibling, p.$("card"));
+    assert.equal(p.$("card-note").value, "draft");
+    p.clickButton("gear");
+    assert.deepEqual(checked(m), MODES.map(([n]) => String(n === name)), "aria-checked follows the choice");
+    assert.deepEqual(p.submits(), []);
+  });
+
+  test(`theme ${name}: a stored choice applies at start`, () => {
+    const p = load({ storage: { [KEY]: value || "" } });
+    assert.equal(theme(p), value);
+    const m = menuOf(p);
+    p.clickButton("gear");
+    assert.deepEqual(checked(m), MODES.map(([n]) => String(n === name)));
+  });
+
+  for (const storage of ["missing", "throws", "full"]) {
+    test(`theme ${name}: a ${storage} localStorage does not break the page`, () => {
+      const p = load({ storage });
+      assert.equal(theme(p), null);
+      const m = menuOf(p);
+      p.clickButton("gear");
+      p.clickButton("item-" + name);
+      assert.equal(theme(p), value);
+      assert.equal(m.list.hidden, true);
+      p.add(p.$("p1"), "still works");
+      assert.equal(p.queue().length, 1);
+    });
+  }
+
+  test(`theme ${name}: Escape closes the menu first, then the card, then asks, then closes`, () => {
+    const p = load({ storage: { [KEY]: value || "" } });
+    p.add(p.$("p1"), "first");
+    p.click(p.$("p2"));
+    const m = menuOf(p);
+    p.clickButton("gear");
+    const ev = p.key("Escape", { target: p.focused() });
+    assert.ok(ev.defaultPrevented);
+    assert.equal(m.list.hidden, true, "the menu takes the first Escape");
+    assert.equal(p.$("card").hidden, false, "the card stays open");
+    assert.equal(p.focused(), m.gear);
+    p.key("Escape");
+    assert.equal(p.$("card").hidden, true);
+    p.key("Escape");
+    assert.equal(p.$("confirm").hidden, false);
+    assert.equal(p.closes(), 0);
+    p.clickButton("gear");
+    p.key("Escape");
+    assert.equal(p.closes(), 0, "the menu takes the Escape, not the confirm step");
+    assert.equal(p.$("confirm").hidden, false);
+    p.key("Escape");
+    assert.equal(p.closes(), 1);
+    assert.equal(theme(p), value, "Escape keeps the theme");
+  });
+}
+
+test("diagram: each theme keeps the addresses, the dots of queued notes and the hover", () => {
+  const p = load({ diagram: true });
+  p.add(p.$("a-shape"), "node note");
+  p.add(p.$("edge-path"), "edge note");
+  const addresses = () => p.$("svg").querySelectorAll("[data-at]").map((x) => x.getAttribute("data-at"));
+  const before = { at: addresses(), dots: dots(p).map(dot) };
+  const m = menuOf(p);
+  for (const [name, value] of MODES) {
+    p.clickButton("gear");
+    p.clickButton("item-" + name);
+    assert.equal(theme(p), value);
+    assert.deepEqual(addresses(), before.at, name);
+    assert.deepEqual(dots(p).map(dot), before.dots, name);
+    assert.ok(has(p, "a", "noted") && has(p, "edge", "noted"), name);
+    p.dispatch(p.$("label-text"), "mouseover");
+    assert.ok(has(p, "edge", "hov") && has(p, "label", "hov"), name);
+    p.dispatch(p.$("a-text"), "mouseover");
+    assert.ok(has(p, "a", "hov") && !has(p, "edge", "hov"), name);
+  }
+  assert.equal(m.list.hidden, true);
+});
+
+test("a click on the gear opens no card and leaves an open card alone", () => {
+  const p = load();
+  const m = menuOf(p);
+  p.click(m.gear);
+  p.clickButton("gear");
+  assert.equal(p.$("card").hidden, true, "the gear opens no card");
+  assert.equal(m.list.hidden, false);
+  p.clickButton("gear");
+  assert.equal(m.list.hidden, true, "a second click closes the menu");
+  p.click(p.$("p1"));
+  p.click(m.gear);
+  p.clickButton("gear");
+  assert.equal(p.$("card").hidden, false);
+  assert.equal(p.$("p1").nextSibling, p.$("card"));
+});
+
+test("a click outside the menu closes it, a click inside does not", () => {
+  const p = load();
+  const m = menuOf(p);
+  p.clickButton("gear");
+  p.dispatch(m.list, "click");
+  assert.equal(m.list.hidden, false);
+  p.dispatch(p.$("p1"), "click");
+  assert.equal(m.list.hidden, true);
+  assert.equal(theme(p), null);
+});
+
+test("the arrow keys move the focus in the menu, with a wrap", () => {
+  const p = load();
+  const m = menuOf(p);
+  p.clickButton("gear");
+  assert.equal(p.focused(), m.items[0]);
+  const ev = p.key("ArrowDown", { target: m.items[0] });
+  assert.ok(ev.defaultPrevented);
+  assert.equal(p.focused(), m.items[1]);
+  p.key("ArrowDown", { target: m.items[1] });
+  p.key("ArrowDown", { target: m.items[2] });
+  assert.equal(p.focused(), m.items[0]);
+  p.key("ArrowUp", { target: m.items[0] });
+  assert.equal(p.focused(), m.items[2]);
+});
+
+test("the menu moves the focus without a scroll, the card note still scrolls", () => {
+  const p = load();
+  const m = menuOf(p);
+  p.click(p.$("p1"));
+  const before = focusScrolls;
+  assert.ok(before > 0, "the focus of the card note scrolls to the card");
+  p.clickButton("gear");
+  p.key("ArrowDown", { target: m.items[0] });
+  p.key("Escape", { target: p.focused() });
+  p.clickButton("gear");
+  p.clickButton("item-Dark");
+  assert.equal(p.focused(), m.gear);
+  assert.equal(focusScrolls, before, "a focus of the menu scrolled the page");
+});
+
+test("an unknown stored value is System", () => {
+  const p = load({ storage: { [KEY]: "blue" } });
+  assert.equal(theme(p), null);
 });
 
 (async () => {

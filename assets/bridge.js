@@ -1,119 +1,142 @@
-// The terminal bridge and the panel fit, shared by every page.
-// A top-level const is visible to the later script elements of the same page.
-const nitpick = (function () {
-  "use strict";
-  const host = window.agterm || window.ngterm;
-  const NO_HOST = "No terminal host found (window.agterm or window.ngterm).";
+// The bridge to the terminal, the panel fit and the theme menu. The script is in the head,
+// so the stored theme applies before the first paint.
+const nitpick = (() => {
+	"use strict";
+	const host = window.agterm || window.ngterm;
+	const NO_HOST = "No terminal host found (window.agterm or window.ngterm).";
+	const show = (text) => {
+		const err = document.getElementById("err");
+		if (err) { err.textContent = text; }
+	};
 
-  function show(text) {
-    const err = document.getElementById("err");
-    if (err) { err.textContent = text; }
-  }
+	// A failed request shows its text in the error line, then calls onFail (optional).
+	function call(cmd, args, action, failed, onFail) {
+		const fail = (text) => {
+			show(text);
+			if (onFail) { onFail(); }
+		};
+		if (!host) { fail(NO_HOST + " Cannot " + action + "."); return; }
+		try {
+			const r = host.request(cmd, { args: args });
+			if (r && r.catch) { r.catch((e) => fail(failed + e)); }
+		} catch (e) {
+			fail(failed + e);
+		}
+	}
 
-  // Page bridge: agterm.request(cmd, {target, args}). The target is the page's own session.
-  // The ngterm form of this call is unverified.
-  // A failed request, rejected or thrown, shows its text in the error line.
-  // onFail (optional) is called after that text is shown, also when there is no host.
-  function call(cmd, args, action, failed, onFail) {
-    function fail(text) {
-      show(text);
-      if (typeof onFail === "function") { onFail(); }
-    }
-    if (!host) {
-      fail(NO_HOST + " Cannot " + action + ".");
-      return;
-    }
-    try {
-      const r = host.request(cmd, { args: args });
-      if (r && typeof r.catch === "function") {
-        r.catch(function (e) { fail(failed + e); });
-      }
-    } catch (e) {
-      fail(failed + e);
-    }
-  }
+	const dismiss = () => call("session.overlay.close", {}, "close the page", "Close failed: ");
 
-  // Escape: ask the terminal to close the page's own overlay. The outcome is "dismissed".
-  function dismiss() {
-    call("session.overlay.close", {}, "close the page", "Close failed: ");
-  }
+	function overlays(node, out) {
+		if (node && typeof node === "object") {
+			for (const k of Object.keys(node)) {
+				if (k === "htmlOverlays" && Array.isArray(node[k])) { out.push(...node[k]); }
+				overlays(node[k], out);
+			}
+		}
+		return out;
+	}
 
-  let lastHeight = -1;
-  let run = 0;
+	// agterm has 1 page zoom for all HTML overlays, so the first usable zoom is the own zoom.
+	const zoomOf = (tree) => {
+		const o = overlays(tree, []).find((o) => o && typeof o.zoom === "number" && isFinite(o.zoom) && o.zoom > 0);
+		return o ? o.zoom : 1;
+	};
 
-  // Collect the entries of every "htmlOverlays" array, at any depth of the tree reply.
-  function overlays(node, out) {
-    if (node && typeof node === "object") {
-      Object.keys(node).forEach(function (k) {
-        if (k === "htmlOverlays" && Array.isArray(node[k])) {
-          node[k].forEach(function (o) { out.push(o); });
-        }
-        overlays(node[k], out);
-      });
-    }
-    return out;
-  }
+	// The panel height is the body height times the zoom. An older run must not overwrite a newer one.
+	let lastHeight = -1;
+	let run = 0;
+	function fit() {
+		if (!host) { return; }
+		const mine = ++run;
+		const apply = (zoom) => {
+			const h = Math.ceil(document.body.getBoundingClientRect().height * zoom);
+			if (mine !== run || h === lastHeight) { return; }
+			lastHeight = h;
+			try {
+				const r = host.request("session.overlay.resize", { args: { height: h } });
+				if (r && r.catch) { r.catch(() => {}); }
+			} catch (e) { /* the panel keeps its size */ }
+		};
+		try {
+			Promise.resolve(host.request("tree")).then(zoomOf).then(apply, () => apply(1));
+		} catch (e) {
+			apply(1);
+		}
+	}
 
-  // The page zoom. agterm has one page zoom for every HTML overlay of the app, so the zoom of
-  // the first htmlOverlays entry with a finite number above 0 is the zoom of this page too.
-  // The own entry is not looked up: the page has no URL (location.href is about:blank), the
-  // bridge exposes no page id, and a title match fails when two pages have one title.
-  // 1 when no entry has a usable zoom.
-  function zoomOf(tree) {
-    const found = overlays(tree, []).find(function (o) {
-      return !!o && typeof o.zoom === "number" && isFinite(o.zoom) && o.zoom > 0;
-    });
-    return found ? found.zoom : 1;
-  }
+	// A zoom changes the window, not the body.
+	function watchSize() {
+		if (!host) { show(NO_HOST); return; }
+		fit();
+		if (window.ResizeObserver) { new ResizeObserver(fit).observe(document.body); }
+		window.addEventListener("resize", fit);
+	}
 
-  // Fit the floating panel to the content: session.overlay.resize with the height in points.
-  // The height in CSS pixels is multiplied by the page zoom, which is read again on every run.
-  // The target is the page's own session. A failed resize is ignored: the panel keeps its size.
-  // The ngterm form of these calls is unverified.
-  function fit() {
-    if (!host) { return; }
-    const mine = ++run;
-    function apply(zoom) {
-      // An older run must not overwrite the zoom of a newer one.
-      if (mine !== run) { return; }
-      const h = Math.ceil(document.body.getBoundingClientRect().height * zoom);
-      if (h === lastHeight) { return; }
-      lastHeight = h;
-      try {
-        const r = host.request("session.overlay.resize", { args: { height: h } });
-        if (r && typeof r.catch === "function") {
-          r.catch(function () {});
-        }
-      } catch (e) {
-        // ignored on purpose
-      }
-    }
-    let t;
-    try {
-      t = host.request("tree");
-    } catch (e) {
-      apply(1);
-      return;
-    }
-    Promise.resolve(t).then(function (tree) {
-      let z = 1;
-      try { z = zoomOf(tree); } catch (e) { z = 1; }
-      apply(z);
-    }, function () { apply(1); });
-  }
+	// data-theme of <html> is "light", "dark" or missing (System).
+	const KEY = "nitpickrs.theme";
+	let theme = "";
+	function setTheme(v) {
+		const root = document.documentElement;
+		theme = v === "light" || v === "dark" ? v : "";
+		if (theme) { root.setAttribute("data-theme", theme); } else { root.removeAttribute("data-theme"); }
+	}
+	try { setTheme(localStorage.getItem(KEY)); } catch (e) { /* no storage */ }
 
-  // Fit once, then again when the body size or the window size changes.
-  // Without a terminal host there is nothing to fit: the error line shows the notice instead.
-  function watchSize() {
-    if (!host) {
-      show(NO_HOST);
-      return;
-    }
-    fit();
-    if (window.ResizeObserver) { new ResizeObserver(fit).observe(document.body); }
-    // A zoom change can change the viewport without a change of the body height in CSS pixels.
-    window.addEventListener("resize", fit);
-  }
+	function menu() {
+		const make = (tag, attrs, parent) => {
+			const x = parent.appendChild(document.createElement(tag));
+			for (const k in attrs) { x.setAttribute(k, attrs[k]); }
+			return x;
+		};
+		const slot = document.getElementById("theme") || make("div", { id: "theme" }, document.body);
+		const gear = make("button", { type: "button", title: "Theme", "aria-label": "Theme", "aria-haspopup": "menu" }, slot);
+		gear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke-width="3" stroke-dasharray="3.34"/><circle cx="12" cy="12" r="5" stroke-width="2"/></svg>';
+		const list = make("div", { role: "menu", "aria-label": "Theme" }, slot);
+		// The top bar is sticky, so a plain focus() would scroll the page to the top.
+		const go = (b) => b.focus({ preventScroll: true });
+		const open = (on) => {
+			list.hidden = !on;
+			gear.setAttribute("aria-expanded", on);
+		};
+		const items = ["System", "Light", "Dark"].map((name) => {
+			const b = make("button", { type: "button", role: "menuitemradio" }, list);
+			b.textContent = name;
+			b.v = name === "System" ? "" : name.toLowerCase();
+			b.addEventListener("click", () => {
+				setTheme(b.v);
+				try { localStorage.setItem(KEY, theme); } catch (e) { /* no storage */ }
+				open(false);
+				go(gear);
+			});
+			return b;
+		});
+		open(false);
+		gear.addEventListener("click", () => {
+			open(list.hidden);
+			items.forEach((b) => b.setAttribute("aria-checked", b.v === theme));
+			if (!list.hidden) { go(items.find((b) => b.v === theme)); }
+		});
+		list.addEventListener("keydown", (e) => {
+			const step = { ArrowDown: 1, ArrowUp: 2 }[e.key];
+			if (step) {
+				e.preventDefault();
+				go(items[(items.indexOf(document.activeElement) + step) % 3]);
+			}
+		});
+		// The window sees each click and key first, so an open menu takes the first Escape.
+		window.addEventListener("click", (e) => {
+			if (!e.target.closest("#theme")) { open(false); }
+		}, true);
+		window.addEventListener("keydown", (e) => {
+			if (e.key === "Escape" && !list.hidden) {
+				e.preventDefault();
+				e.stopImmediatePropagation();
+				open(false);
+				go(gear);
+			}
+		}, true);
+	}
+	if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", menu); } else { menu(); }
 
-  return { host: host, call: call, dismiss: dismiss, watchSize: watchSize };
+	return { host: host, call: call, dismiss: dismiss, watchSize: watchSize };
 })();

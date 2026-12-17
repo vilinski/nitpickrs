@@ -17,22 +17,24 @@ const EARLIER: &str = "live-diagram-notes.json";
 const FLOW: &str = "h2:Flow/diagram1";
 
 /// The colors of `docs/design/review-diagram.html` in 1 theme, as the page computes them.
-struct Colors {
+pub struct Colors {
     /// The fill and the stroke of a plain node.
-    plain: (&'static str, &'static str),
+    pub plain: (&'static str, &'static str),
     /// The fill and the stroke of a node under the pointer.
-    hover: (&'static str, &'static str),
+    pub hover: (&'static str, &'static str),
     /// The color of a dot and of the open node.
-    accent: &'static str,
+    pub accent: &'static str,
 }
 
-const DARK: Colors = Colors {
+/// The dark colors of a diagram.
+pub const DARK: Colors = Colors {
     plain: ("rgb(35, 35, 37)", "rgb(71, 71, 75)"),
     hover: ("rgb(44, 44, 46)", "rgb(136, 136, 139)"),
     accent: "rgb(86, 197, 199)",
 };
 
-const LIGHT: Colors = Colors {
+/// The light colors of a diagram.
+pub const LIGHT: Colors = Colors {
     plain: ("rgb(245, 245, 247)", "rgb(174, 174, 178)"),
     hover: ("rgb(232, 232, 237)", "rgb(142, 142, 147)"),
     accent: "rgb(0, 119, 125)",

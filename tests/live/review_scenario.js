@@ -9,9 +9,9 @@
 (function () {
   "use strict";
   // notes, long, deadline, escape, earlier, idle, typing, blocks, edit, look, diagram, diagramNotes:
-  // see MODES.
+  // see MODES. "theme:<last>" and "themeStored:<value>": see modeTheme and modeThemeStored.
   const MODE = "__MODE__";
-  const { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit } = npLive;
+  const { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit, themeRun, themeStored } = npLive;
   const STEP_WAIT_MS = 4000;
   // The time between the first and the second Escape of the mode "escape". The test checks it.
   const ESCAPE_PAUSE_MS = 4000;
@@ -605,6 +605,47 @@
     $("send").click();
   }
 
+  // ---- theme: tests/fixtures/live-diagram-notes.md without earlier notes ----
+
+  // The elements whose colors the theme test compares: a node box, an edge label and a dot.
+  const THEME_PROBES = {
+    node: function () { return nodeBox("Fix"); },
+    edgeLabel: function () { return document.querySelector('#doc svg text[fill="var(--dg-lt)"]'); },
+    dot: function () { return dots()[0]; },
+  };
+
+  // A queued note with a dot, an open card with a draft and a scroll position must survive
+  // each choice in the theme menu: the theme changes without a reload.
+  async function modeTheme(last) {
+    await waitForSettled();
+    up(block(FLOW + "/node:Draft"));
+    await until("the card of Draft opens", function () { return !$("card").hidden; });
+    queueNote("queued");
+    await clickBlock("h2:Flow/p1");
+    writeNote("draft");
+    window.scrollTo(0, 40);
+    const scrollY = window.scrollY;
+    const rep = await themeRun(THEME_PROBES, last);
+    rep.kept = {
+      card: !$("card").hidden,
+      draft: $("card-note").value,
+      queue: $("queue").children.length,
+      dots: dots().length,
+      // The page must scroll at the start, so that a jump to the top shows.
+      scrollY: scrollY > 0 && window.scrollY === scrollY,
+    };
+    writeNote(JSON.stringify(rep));
+    $("send").click();
+  }
+
+  async function modeThemeStored(original) {
+    const rep = themeStored(THEME_PROBES, original);
+    await waitForSettled();
+    await clickBlock("h2:Flow/p1");
+    writeNote(JSON.stringify(rep));
+    $("send").click();
+  }
+
   const MODES = {
     look: modeLook,
     notes: modeNotes,
@@ -637,7 +678,11 @@
     }
   }
 
-  const fn = MODES[MODE];
+  const colon = MODE.indexOf(":");
+  const THEME_MODES = { theme: modeTheme, themeStored: modeThemeStored };
+  const fn = colon > 0
+    ? THEME_MODES[MODE.slice(0, colon)] && THEME_MODES[MODE.slice(0, colon)].bind(null, MODE.slice(colon + 1))
+    : MODES[MODE];
   if (!fn) {
     fail("unknown mode " + MODE);
   } else {

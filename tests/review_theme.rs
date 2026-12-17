@@ -1,16 +1,16 @@
 //! The review page follows the system color theme like the ask page.
 //!
 //! The colors are CSS variables. `assets/theme.css` holds the switch and the base colors of
-//! both pages. Each page adds its own light and dark palette. These tests read the assets
-//! from disk, so a missing `theme.css` is a test failure and not a build error.
+//! both pages. Each page adds its own palette. A color is `light-dark(LIGHT,DARK)`: the
+//! `color-scheme` of `html` selects one of them. The scheme follows the system (System), or
+//! `data-theme` on `html` sets it (Light, Dark). These tests read the assets from disk, so a
+//! missing `theme.css` is a test failure and not a build error.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use nitpickrs::diagram;
 use nitpickrs::markdown;
-
-const DARK: &str = "@media(prefers-color-scheme:dark)";
 
 fn asset(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -40,24 +40,38 @@ fn declarations(body: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The 2 arguments of `light-dark(LIGHT,DARK)`. The split is at the comma outside of
+/// brackets, so `rgba(...)` stays whole.
+fn light_dark(value: &str) -> Option<(String, String)> {
+    let inner = value.strip_prefix("light-dark(")?.strip_suffix(')')?;
+    let mut depth = 0;
+    for (i, c) in inner.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => return Some((inner[..i].to_owned(), inner[i + 1..].to_owned())),
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Reads the `:root` rules of the style sheets in the order of the page. A later value
 /// replaces an earlier one, as in the browser.
 fn palette(sheets: &[&str]) -> Palette {
     let mut p = Palette::default();
     for sheet in sheets {
-        for line in sheet.lines() {
-            if let Some(rest) = line.strip_prefix(DARK) {
-                let body = rest.strip_prefix("{:root{").expect("dark :root");
-                p.dark.extend(declarations(body));
-            } else if let Some(body) = line.strip_prefix(":root{") {
-                for (name, value) in declarations(body) {
-                    if value.starts_with("var(") {
-                        p.alias.insert(name, value);
-                    } else if name == "--mono" {
-                        p.other.insert(name, value);
-                    } else {
-                        p.light.insert(name, value);
-                    }
+        for body in sheet.lines().filter_map(|line| line.strip_prefix(":root{")) {
+            for (name, value) in declarations(body) {
+                if value.starts_with("var(") {
+                    p.alias.insert(name, value);
+                } else if name == "--mono" {
+                    p.other.insert(name, value);
+                } else {
+                    let (light, dark) = light_dark(&value)
+                        .unwrap_or_else(|| panic!("{name}: {value} is no light-dark()"));
+                    p.light.insert(name.clone(), light);
+                    p.dark.insert(name, dark);
                 }
             }
         }
@@ -130,14 +144,33 @@ fn diagrams() -> Vec<String> {
 fn the_review_page_has_the_switch_of_the_theme_before_its_own_colors() {
     let doc = markdown::render("## A\n\npara\n");
     let html = nitpickrs::review::render("Plan", &doc, &[], 90, 240);
-    assert!(html.contains("color-scheme:light dark"));
-    assert!(html.contains(DARK));
+    assert!(html.contains(":root{color-scheme:light dark;"));
     let theme = asset("theme.css");
     let at_theme = html
         .find(theme.trim_end())
         .expect("the page includes theme.css");
     let at_review = html.find("--bb:").expect("the review palette");
     assert!(at_theme < at_review, "review.css must come after theme.css");
+}
+
+#[test]
+fn system_light_and_dark_each_select_a_palette() {
+    let theme = asset("theme.css");
+    // System: the scheme of the system selects the colors, also when it changes.
+    assert!(
+        theme.starts_with(":root{color-scheme:light dark;"),
+        "{theme}"
+    );
+    // Light and Dark: data-theme on html sets the scheme.
+    assert!(theme.contains("[data-theme=light]{color-scheme:light}"));
+    assert!(theme.contains("[data-theme=dark]{color-scheme:dark}"));
+    // A later color-scheme on :root would replace the one of data-theme.
+    for page in ["review.css", "page.css"] {
+        let css = asset(page);
+        assert!(!css.contains("color-scheme"), "{page}");
+        assert!(!css.contains("prefers-color-scheme"), "{page}");
+    }
+    assert!(!theme.contains("prefers-color-scheme"));
 }
 
 #[test]
@@ -164,7 +197,9 @@ fn each_variable_in_use_is_defined() {
         .chain(p.other.keys())
         .collect();
     let mut all = used(&asset("review.css"));
-    all.extend(used(&asset("review.js")));
+    for name in ["theme.css", "review.js", "bridge.js"] {
+        all.extend(used(&asset(name)));
+    }
     for svg in diagrams() {
         all.extend(used(&svg));
     }
@@ -177,19 +212,18 @@ fn each_variable_in_use_is_defined() {
 
 #[test]
 fn no_hex_color_stands_outside_the_palettes() {
-    let css = asset("review.css");
-    let rules: String = css
-        .lines()
-        .filter(|line| !line.starts_with(":root{") && !line.starts_with(DARK))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_eq!(
-        hex_colors(&values(&rules)),
-        Vec::<String>::new(),
-        "review.css"
-    );
-    let js = asset("review.js");
-    assert_eq!(hex_colors(&js), Vec::<String>::new(), "review.js");
+    for name in ["theme.css", "review.css"] {
+        let css = asset(name);
+        let rules: String = css
+            .lines()
+            .filter(|line| !line.starts_with(":root{"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(hex_colors(&values(&rules)), Vec::<String>::new(), "{name}");
+    }
+    for name in ["review.js", "bridge.js"] {
+        assert_eq!(hex_colors(&asset(name)), Vec::<String>::new(), "{name}");
+    }
     for svg in diagrams() {
         assert_eq!(hex_colors(&svg), Vec::<String>::new(), "diagram");
     }

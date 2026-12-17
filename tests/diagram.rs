@@ -243,6 +243,17 @@ fn each_fill_and_stroke_is_a_theme_variable_and_no_hex_color() {
     }
     let mut used = BTreeSet::new();
     for svg in &svgs_of_all {
+        // Also no hex color in a style, a line or a text.
+        for (at, _) in svg.match_indices('#') {
+            let rest = &svg[at + 1..];
+            let digits = rest.chars().take_while(char::is_ascii_hexdigit).count();
+            let ends = !rest[digits..].starts_with(|c: char| c.is_ascii_alphanumeric());
+            assert!(
+                !([3, 4, 6, 8].contains(&digits) && ends),
+                "hex color: {}",
+                svg.get(at.saturating_sub(20)..at + 10).unwrap_or_default()
+            );
+        }
         for name in ["fill", "stroke"] {
             for value in values(svg, name) {
                 assert!(!value.contains('#'), "hex color in {name}=\"{value}\"");

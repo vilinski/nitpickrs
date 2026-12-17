@@ -133,6 +133,13 @@ fn the_top_bar_has_the_title_the_number_of_notes_and_the_time() {
     assert!(top.contains("<span id=\"countdown\" hidden>"));
     assert!(top.contains("<use href=\"#i-clock\"/>"));
     assert!(top.contains("<span id=\"countdown-text\"></span>"));
+    // The slot of the theme menu is the last item on the right. The bridge fills it.
+    assert!(top.ends_with("<span id=\"theme\"></span></span>"));
+    let head = &html[..html.find("</head>").expect("end of head")];
+    assert!(
+        head.contains("const nitpick"),
+        "the bridge runs in the head"
+    );
     assert!(
         html.find("<div id=\"doc\">").expect("doc") > end,
         "the bar comes first"
@@ -162,7 +169,7 @@ fn the_icons_are_symbols_of_the_page() {
 fn the_page_has_no_style_of_the_ask_page_and_no_external_resource() {
     let html = page(vec![note("h2:A/p1", Some("para one"), "x")]);
     // The page follows the system theme like ask, but has no style of the ask page.
-    assert!(html.contains("prefers-color-scheme"));
+    assert!(html.contains("[data-theme=light]{color-scheme:light}"));
     assert!(html.contains("color-scheme:light dark"));
     assert!(!html.contains("--card"));
     assert_eq!(html.matches("<style>").count(), 1);
