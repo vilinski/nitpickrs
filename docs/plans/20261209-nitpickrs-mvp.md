@@ -311,11 +311,15 @@ plan: show notes again on matching blocks.
   Notes collect in a queue. The queue and Send are always visible at the bottom, and a queued note can be removed.
   A started note with text also goes with Send, and it goes into the queue when another block is opened.
 - **Look (R-16):** the page follows the design `docs/design/review-page.html`: its colors, fonts, spacing and structure.
-  - The page is always dark, also when the system is light, because the design has only dark colors.
+  - The page follows the system color theme (`prefers-color-scheme`), like the `ask` page (decision of the owner).
+    The dark colors are the colors of the design. The light colors are in the light variant of the design.
+  - `assets/theme.css` holds the switch for both pages: `color-scheme:light dark`, the light base colors (text, page, line, muted text, danger) and their dark values for `ask`.
+    `assets/review.css` comes after it and sets its own dark values of these base colors in its dark block, so each page keeps its own dark colors.
+    The light and the dark block of `review.css` define the same names. A diagram gets the colors of the page through the `--dg-` names.
   - These parts of the design are not in the page: the badge "A", the text "Queued for next agent run", all animations and transitions,
     `min-height: 100vh` (the panel fits the height of the page) and the sample text and script.
   - The page is one file without external resources. It does not include `assets/page.css`; only the `ask` page uses that file.
-  - `assets/review.css`, `assets/bridge.js` and `assets/review.js` together have at most 20 000 bytes (decision of the owner: shorten the design, keep the limit).
+  - `assets/theme.css`, `assets/review.css`, `assets/bridge.js` and `assets/review.js` together have at most 23 500 bytes (decision of the owner: shorten the design, keep the limit; raised for the two color themes).
     If the space is too small, the rules for narrow windows go first and the hover colors second, never colors, fonts or spacing.
   - Where the design and the behavior of the page differ, the behavior wins: "Send without notes" stays possible,
     the note card opens directly at the block, and the queue scrolls from a fixed height.
@@ -333,7 +337,7 @@ plan: show notes again on matching blocks.
 - **Marker (R-14, changed by R-16):** a section with at least one queued note in it has a colored line on its left side until its last note is removed.
   The line does not show which block of the section has the note; Edit in the queue row leads to that block.
   The block of the open card has a light background. Earlier notes do not set the marker.
-  A node or an edge of a diagram with at least one queued note shows the dot: a filled circle with a radius of 4 px in #56c5c7 (d-0004).
+  A node or an edge of a diagram with at least one queued note shows the dot: a filled circle with a radius of 4 px in the accent color `var(--acc)`: #56c5c7 in dark, #00777d in light (d-0004).
   The dot of a node sits on the top right corner of its box, the dot of an edge at the middle of its path.
   The dot goes when the last queued note of that node or edge is removed.
   A note on the whole diagram, an open card and earlier notes give no dot.

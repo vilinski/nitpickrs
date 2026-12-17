@@ -65,8 +65,23 @@ fn marks_an_edge_and_its_label() {
         "<svg><g class=\"edge\" data-at=\"d/edge:A-&gt;B\" data-q=\"go\">\
          <path d=\"M 0 0\" fill=\"none\" stroke=\"transparent\" stroke-width=\"12\"/>\
          <path id=\"d3-edge-0\" d=\"M 0 0\" stroke=\"#fff\"/></g>\
-         <rect x=\"1\" fill=\"#080809\" stroke=\"none\" data-at=\"d/edge:A-&gt;B\" data-q=\"go\"/>\
-         <g data-at=\"d/edge:A-&gt;B\" data-q=\"go\"><text fill=\"#939395\">go</text></g></svg>"
+         <rect x=\"1\" fill=\"var(--dg-lf)\" stroke=\"none\" data-at=\"d/edge:A-&gt;B\" data-q=\"go\"/>\
+         <g data-at=\"d/edge:A-&gt;B\" data-q=\"go\"><text fill=\"var(--dg-lt)\">go</text></g></svg>"
+    );
+}
+
+#[test]
+fn a_color_of_the_theme_becomes_its_variable() {
+    let out = run("<svg><rect fill=\"#080809\" stroke=\"#47474B\"/>\
+         <path fill=\"#232325\" stroke=\"#77777b\" stroke-width=\"1\"/>\
+         <text fill=\"#d4d4d5\" stroke=\"red\">t</text>\
+         <circle fill=\"var(--x)\" stroke=\"url(https://x/#a)\"/></svg>");
+    assert_eq!(
+        out,
+        "<svg><rect fill=\"var(--dg-pg)\" stroke=\"var(--dg-ns)\"/>\
+         <path fill=\"var(--dg-nf)\" stroke=\"var(--dg-ln)\" stroke-width=\"1\"/>\
+         <text fill=\"var(--dg-tx)\" stroke=\"red\">t</text>\
+         <circle fill=\"var(--x)\"/></svg>"
     );
 }
 

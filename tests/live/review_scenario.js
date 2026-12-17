@@ -434,9 +434,9 @@
   // ---- diagramNotes: tests/fixtures/live-diagram-notes.md with tests/fixtures/live-diagram-notes.json ----
 
   const FLOW = "h2:Flow/diagram1";
-  // The fill of a node box in the renderer theme. The scenario finds a box by it, not by a class
-  // of the page script.
-  const NODE_FILL = "#232325";
+  // The fill of a node box: the cleaner maps the renderer color to this theme variable.
+  // The scenario finds a box by it, not by a class of the page script.
+  const NODE_FILL = "var(--dg-nf)";
 
   function dots() { return Array.from(document.querySelectorAll("#doc svg .dot")); }
 
@@ -506,6 +506,8 @@
   async function modeDiagramNotes() {
     await waitForSettled();
     const rep = {};
+    // The test expects the colors of this theme.
+    rep.dark = matchMedia("(prefers-color-scheme: dark)").matches;
     const dg = block(FLOW);
     const svg = dg.querySelector("svg");
     const edge = FLOW + "/edge:Review->Fix";

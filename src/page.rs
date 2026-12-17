@@ -7,6 +7,8 @@ use std::fmt::Write as _;
 
 use crate::question::{Choice, Question};
 
+/// The switch of the color theme and the base colors. Both pages include it first.
+pub(crate) const THEME_CSS: &str = include_str!("../assets/theme.css");
 const CSS: &str = include_str!("../assets/page.css");
 const BRIDGE_JS: &str = include_str!("../assets/bridge.js");
 const JS: &str = include_str!("../assets/page.js");
@@ -99,7 +101,7 @@ pub fn render(q: &Question) -> String {
     out.push_str("<textarea id=\"note\" rows=\"3\"></textarea>\n");
     out.push_str("<button id=\"send\" type=\"button\" disabled>Send</button>\n");
     out.push_str("<div id=\"err\" role=\"alert\"></div>\n</main>\n");
-    document(&q.ask, &[CSS], &out, &[BRIDGE_JS, JS])
+    document(&q.ask, &[THEME_CSS, CSS], &out, &[BRIDGE_JS, JS])
 }
 
 #[cfg(test)]

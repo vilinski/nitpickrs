@@ -161,9 +161,10 @@ fn the_icons_are_symbols_of_the_page() {
 #[test]
 fn the_page_has_no_style_of_the_ask_page_and_no_external_resource() {
     let html = page(vec![note("h2:A/p1", Some("para one"), "x")]);
-    assert!(!html.contains("prefers-color-scheme"));
+    // The page follows the system theme like ask, but has no style of the ask page.
+    assert!(html.contains("prefers-color-scheme"));
+    assert!(html.contains("color-scheme:light dark"));
     assert!(!html.contains("--card"));
-    assert!(html.contains("color-scheme:dark"));
     assert_eq!(html.matches("<style>").count(), 1);
     assert_eq!(
         html.matches("<script>").count(),
@@ -375,5 +376,6 @@ fn styles_and_scripts_stay_small() {
         names.iter().any(|n| n == "review.js"),
         "the review assets are in the sum: {names:?}"
     );
-    assert!(size <= 23_000, "{names:?}: {size} bytes");
+    // Raised from 23 000 for the light and the dark color theme.
+    assert!(size <= 23_500, "{names:?}: {size} bytes");
 }

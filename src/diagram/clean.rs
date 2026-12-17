@@ -8,6 +8,8 @@
 //! The cleaner also gives each node and edge its `data-at` and `data-q`.
 //! An edge is a `<g class="edge">` around its path, and its label gets the mark itself.
 //! A node is a `<g class="node">` around its shape and its label text (see [`super::shape`]).
+//! Each color of the theme in a `fill` or a `stroke` becomes its `var(--dg-...)` name (see
+//! [`super::theme::var`]), so the diagram follows the color theme of the page.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -17,7 +19,7 @@ use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
 use super::shape::{self, NodeBox, Top};
-use super::theme::{EDGE_LABEL_FILL, EDGE_LABEL_TEXT, FONT};
+use super::theme::{self, EDGE_LABEL_FILL, EDGE_LABEL_TEXT, FONT};
 use crate::page::escape;
 
 /// The elements that stay. Each other element is removed with its content.
@@ -315,6 +317,12 @@ impl Cleaner<'_> {
         }
         if value.contains("url(") {
             return self.local_url(value);
+        }
+        // A color of the theme becomes its variable, so the diagram follows the page theme.
+        if (key == "fill" || key == "stroke")
+            && let Some(var) = theme::var(value)
+        {
+            return Some(var.to_owned());
         }
         Some(value.to_owned())
     }

@@ -6,39 +6,92 @@
 <title>plan.md — Plan Review</title>
 <style>
   :root {
-    --bg-page: #080809;
-    --bg-bar: #09090b;
-    --bg-surface: #232325;
-    --bg-hover: #2c2c2e;
-    --bg-btn: #252527;
-    --bg-selection: #505054;
+    color-scheme: light dark;
 
-    --border-bar: #262628;
-    --border-active: #242426;
-    --border-badge: #232325;
-    --border-form: #28282a;
+    --bg-page: #ffffff;
+    --bg-bar: #fbfbfc;
+    --bg-surface: #f5f5f7;
+    --bg-hover: #e8e8ed;
+    --bg-btn: #ececf0;
+    --bg-selection: #dcdce1;
 
-    --ink-primary: #d4d4d5;
-    --ink-note: #d0d0d1;
-    --ink-table: #cccccc;
-    --ink-heading: #dddddd;
-    --ink-bright: #eeeeee;
-    --ink-body-muted: #939395;
-    --ink-action: #77777b;
-    --ink-marker-noted: #7a7a7d;
-    --ink-placeholder: #88888b;
-    --ink-icon: #47474b;
+    --border-bar: #d2d2d7;
+    --border-active: #e5e5ea;
+    --border-badge: #e8e8ed;
+    --border-form: #d8d8dd;
 
-    --code-text: #c4bfd8;
-    --code-kw: #bd93e4;
-    --code-str: #b8d99b;
-    --code-comment: #696777;
+    --ink-primary: #1d1d1f;
+    --ink-note: #3a3a3c;
+    --ink-table: #2c2c2e;
+    --ink-heading: #111113;
+    --ink-bright: #000000;
+    --ink-body-muted: #6e6e73;
+    --ink-action: #7c7c80;
+    --ink-marker-noted: #7c7c80;
+    --ink-placeholder: #8e8e93;
+    --ink-icon: #aeaeb2;
 
-    --accent: #56c5c7;
-    --accent-rule: #52bac0;
+    --code-text: #5b4f8a;
+    --code-kw: #7a3aa8;
+    --code-str: #3b7a1e;
+    --code-comment: #8a8896;
+
+    --accent: #00777d;
+    --accent-rule: #1e9aa0;
+
+    --bg-body: #f5f5f7;
+    --bg-block-hover: rgba(0, 0, 0, 0.035);
+    --bg-code-inline: #f0f0f3;
+    --border-code: #e5e5ea;
+    --bg-readonly: #fafafb;
+    --border-add: #c7c7cc;
+    --bg-add-hover: #dcdce1;
 
     --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-page: #080809;
+      --bg-bar: #09090b;
+      --bg-surface: #232325;
+      --bg-hover: #2c2c2e;
+      --bg-btn: #252527;
+      --bg-selection: #505054;
+
+      --border-bar: #262628;
+      --border-active: #242426;
+      --border-badge: #232325;
+      --border-form: #28282a;
+
+      --ink-primary: #d4d4d5;
+      --ink-note: #d0d0d1;
+      --ink-table: #cccccc;
+      --ink-heading: #dddddd;
+      --ink-bright: #eeeeee;
+      --ink-body-muted: #939395;
+      --ink-action: #77777b;
+      --ink-marker-noted: #7a7a7d;
+      --ink-placeholder: #88888b;
+      --ink-icon: #47474b;
+
+      --code-text: #c4bfd8;
+      --code-kw: #bd93e4;
+      --code-str: #b8d99b;
+      --code-comment: #696777;
+
+      --accent: #56c5c7;
+      --accent-rule: #52bac0;
+
+      --bg-body: #040405;
+      --bg-block-hover: rgba(44, 44, 46, 0.22);
+      --bg-code-inline: #141416;
+      --border-code: #18181a;
+      --bg-readonly: #1b1b1d;
+      --border-add: #36363a;
+      --bg-add-hover: #353538;
+    }
   }
 
   * {
@@ -61,7 +114,7 @@
     min-height: 100vh;
     display: flex;
     justify-content: center;
-    background: #040405;
+    background: var(--bg-body);
   }
 
   /* 768px terminal overlay panel */
@@ -256,7 +309,7 @@
   }
 
   .block.is-hovered {
-    background: rgba(44, 44, 46, 0.22);
+    background: var(--bg-block-hover);
   }
 
   .block h2 {
@@ -312,7 +365,7 @@
     font-family: var(--font-mono);
     font-size: 12px;
     color: var(--code-text);
-    background: #141416;
+    background: var(--bg-code-inline);
     padding: 1px 5px;
     border-radius: 3px;
   }
@@ -360,7 +413,7 @@
   .code-block {
     margin-top: 16px;
     background: var(--bg-page);
-    border: 1px solid #18181a;
+    border: 1px solid var(--border-code);
     border-radius: 5px;
     padding: 14px 16px;
     font-family: var(--font-mono);
@@ -405,7 +458,7 @@
   }
 
   .note-card.is-readonly {
-    background: #1b1b1d;
+    background: var(--bg-readonly);
     border: 1px solid var(--border-active);
   }
 
@@ -570,12 +623,12 @@
 
   .btn-add {
     background: var(--bg-hover);
-    border-color: #36363a;
+    border-color: var(--border-add);
     color: var(--ink-bright);
   }
 
   .btn-add:hover {
-    background: #353538;
+    background: var(--bg-add-hover);
   }
 
   /* Sticky bottom bar */
@@ -681,7 +734,7 @@
     border-radius: 5px;
     border: 1px solid var(--border-active);
     background: var(--accent);
-    color: #080809;
+    color: var(--bg-page);
     font-family: var(--font-sans);
     font-size: 11px;
     line-height: 15px;

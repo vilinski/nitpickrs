@@ -52,7 +52,7 @@ fn the_dot_state_has_2_dots_and_the_colored_line() {
     assert_eq!(dots.len(), 2);
     for d in &dots {
         assert!(
-            d.contains("r=\"4\"") && d.contains("fill=\"#56c5c7\""),
+            d.contains("r=\"4\"") && d.contains("fill=\"var(--accent)\""),
             "{d}"
         );
     }
@@ -70,6 +70,17 @@ fn the_dot_state_has_2_dots_and_the_colored_line() {
     for name in STATES.iter().filter(|n| **n != "dot") {
         assert!(!state(&page, name).contains("dg-dot"), "dot in {name}");
     }
+}
+
+#[test]
+fn the_diagram_follows_the_system_theme_and_has_no_hex_color_in_the_svg() {
+    let page = page();
+    assert!(page.contains("@media (prefers-color-scheme: dark)"));
+    let svg = &page[page.find("<svg").expect("a diagram")..];
+    for attribute in ["fill=\"#", "stroke=\"#"] {
+        assert!(!svg.contains(attribute), "{attribute}");
+    }
+    assert!(svg.contains("fill=\"var(--dg-nf)\""));
 }
 
 #[test]

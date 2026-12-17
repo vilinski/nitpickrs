@@ -210,15 +210,56 @@ fn init_does_not_change_the_theme_or_the_fonts() {
     }
     assert_eq!(plain.svg, themed.svg);
     let colors: BTreeSet<&str> = values(&plain.svg, "fill").into_iter().collect();
-    for color in ["#080809", "#232325", "#77777b", "#d4d4d5", "#939395"] {
+    for color in [
+        "var(--dg-pg)",
+        "var(--dg-nf)",
+        "var(--dg-ln)",
+        "var(--dg-tx)",
+        "var(--dg-lt)",
+        "var(--dg-lf)",
+    ] {
         assert!(colors.contains(color), "no fill {color} in {colors:?}");
     }
-    assert!(values(&plain.svg, "stroke").contains(&"#47474b"));
+    assert!(values(&plain.svg, "stroke").contains(&"var(--dg-ns)"));
     for font in values(&plain.svg, "font-family") {
         assert!(
             font.starts_with("-apple-system, BlinkMacSystemFont"),
             "{font}"
         );
+    }
+}
+
+/// The page gives each `--dg-` name a dark and a light value, so the diagram follows the theme.
+#[test]
+fn each_fill_and_stroke_is_a_theme_variable_and_no_hex_color() {
+    let mut svgs_of_all: Vec<String> = svgs(&render(FIXTURE).html)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    for kind in ["flowchart", "sequence", "state"] {
+        let source = spike(&format!("{kind}.mmd"));
+        let d = diagram::render(&source, "d", 1).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+        svgs_of_all.push(d.svg);
+    }
+    let mut used = BTreeSet::new();
+    for svg in &svgs_of_all {
+        for name in ["fill", "stroke"] {
+            for value in values(svg, name) {
+                assert!(!value.contains('#'), "hex color in {name}=\"{value}\"");
+                if value.starts_with("var(") {
+                    assert!(value.starts_with("var(--dg-"), "{name}=\"{value}\"");
+                    used.insert(value.to_owned());
+                } else {
+                    assert!(
+                        ["none", "transparent", "currentColor"].contains(&value),
+                        "{name}=\"{value}\""
+                    );
+                }
+            }
+        }
+    }
+    for name in ["pg", "nf", "ns", "ln", "tx", "lt", "lf"] {
+        assert!(used.contains(&format!("var(--dg-{name})")), "{used:?}");
     }
 }
 

@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use crate::answer::Note;
 use crate::earlier::Placed;
 use crate::markdown::Document;
-use crate::page::{document, escape};
+use crate::page::{THEME_CSS, document, escape};
 
 const CSS: &str = include_str!("../assets/review.css");
 const BRIDGE_JS: &str = include_str!("../assets/bridge.js");
@@ -162,5 +162,6 @@ pub fn render(
         "<button id=\"send\" type=\"button\">Send without notes</button>",
         "</div></div>\n</main>\n",
     ));
-    document(title, &[CSS], &main, &[BRIDGE_JS, JS])
+    // `review.css` comes after the theme: its dark block sets the dark colors of this page.
+    document(title, &[THEME_CSS, CSS], &main, &[BRIDGE_JS, JS])
 }

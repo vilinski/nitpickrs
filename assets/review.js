@@ -83,7 +83,7 @@
 		const p = block.querySelector(".edgePath");
 		const r = p ? p.getPointAtLength(p.getTotalLength() / 2) : block.getBBox();
 		const d = document.createElementNS(svg.namespaceURI, "circle");
-		const set = { class: "dot", cx: p ? r.x : r.x + r.width, cy: r.y, r: 4, fill: "#56c5c7" };
+		const set = { class: "dot", cx: p ? r.x : r.x + r.width, cy: r.y, r: 4, fill: "var(--acc)" };
 		Object.keys(set).forEach((k) => d.setAttribute(k, set[k]));
 		// A click on the dot acts on its node or edge.
 		d.it = block;

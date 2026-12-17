@@ -114,6 +114,22 @@ fn page_resizes_panel_to_content() {
 }
 
 #[test]
+fn page_follows_the_system_theme_with_the_shared_switch() {
+    let html = page_of("ask.md");
+    let theme = include_str!("../assets/theme.css");
+    assert!(
+        html.contains(theme.trim_end()),
+        "the page includes theme.css"
+    );
+    assert!(html.contains("color-scheme:light dark"));
+    assert!(html.contains("@media(prefers-color-scheme:dark)"));
+    // theme.css comes first, so page.css can add to it.
+    let at_theme = html.find("color-scheme:light dark").unwrap();
+    let at_card = html.find("--card:").unwrap();
+    assert!(at_theme < at_card);
+}
+
+#[test]
 fn page_closes_on_escape() {
     let html = page_of("ask.md");
     assert!(html.contains("session.overlay.close"));
@@ -124,7 +140,7 @@ fn page_closes_on_escape() {
 #[test]
 fn assets_stay_small() {
     // The files that one page includes. Each page has its own list.
-    let pages: [(&str, &[&str]); 1] = [("ask", &["page.css", "bridge.js", "page.js"])];
+    let pages: [(&str, &[&str]); 1] = [("ask", &["theme.css", "page.css", "bridge.js", "page.js"])];
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
     for (page, files) in pages {
         let total: u64 = files

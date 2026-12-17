@@ -1481,7 +1481,7 @@ test("diagram: the 2 boxes of a node are 1 node", () => {
   assert.ok(has(p, "b", "noted"), "the first box stands for the node");
   assert.ok(!has(p, "b2", "noted"));
   assert.equal(dots(p).length, 1);
-  assert.deepEqual(dot(dots(p)[0]), { cx: 90, cy: 120, r: "4", fill: "#56c5c7" });
+  assert.deepEqual(dot(dots(p)[0]), { cx: 90, cy: 120, r: "4", fill: "var(--acc)" });
   p.click(p.$("b-shape"));
   assert.equal(p.$("card-note").value, "on the foot box");
   assert.deepEqual(["b", "b2"].map((id) => has(p, id, "card-here")), [true, true]);
@@ -1493,8 +1493,8 @@ test("diagram: a queued note gives a dot, Remove of the last note takes it away"
   p.add(p.$("a-shape"), "node note");
   p.add(p.$("edge-path"), "edge note");
   const [node, edge] = dots(p);
-  assert.deepEqual(dot(node), { cx: 90, cy: 10, r: "4", fill: "#56c5c7" }, "top right corner of the box");
-  assert.deepEqual(dot(edge), { cx: 50, cy: 80, r: "4", fill: "#56c5c7" }, "middle of the path");
+  assert.deepEqual(dot(node), { cx: 90, cy: 10, r: "4", fill: "var(--acc)" }, "top right corner of the box");
+  assert.deepEqual(dot(edge), { cx: 50, cy: 80, r: "4", fill: "var(--acc)" }, "middle of the path");
   assert.equal(node.namespaceURI, SVG);
   assert.ok(has(p, "a", "noted") && has(p, "edge", "noted"), "the section gets its colored line");
   // A second note on the same node keeps 1 dot.

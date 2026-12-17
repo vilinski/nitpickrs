@@ -15,7 +15,37 @@ use super::review::{assert_closed, assert_note, notes, output};
 const FIXTURE: &str = "live-diagram-notes.md";
 const EARLIER: &str = "live-diagram-notes.json";
 const FLOW: &str = "h2:Flow/diagram1";
-const ACCENT: &str = "rgb(86, 197, 199)";
+
+/// The colors of `docs/design/review-diagram.html` in 1 theme, as the page computes them.
+struct Colors {
+    /// The fill and the stroke of a plain node.
+    plain: (&'static str, &'static str),
+    /// The fill and the stroke of a node under the pointer.
+    hover: (&'static str, &'static str),
+    /// The color of a dot and of the open node.
+    accent: &'static str,
+}
+
+const DARK: Colors = Colors {
+    plain: ("rgb(35, 35, 37)", "rgb(71, 71, 75)"),
+    hover: ("rgb(44, 44, 46)", "rgb(136, 136, 139)"),
+    accent: "rgb(86, 197, 199)",
+};
+
+const LIGHT: Colors = Colors {
+    plain: ("rgb(245, 245, 247)", "rgb(174, 174, 178)"),
+    hover: ("rgb(232, 232, 237)", "rgb(142, 142, 147)"),
+    accent: "rgb(0, 119, 125)",
+};
+
+/// The colors of the theme that the page reports. The page follows the system theme.
+fn theme(report: &Value) -> &'static Colors {
+    match report["dark"].as_bool() {
+        Some(true) => &DARK,
+        Some(false) => &LIGHT,
+        None => panic!("the report has no theme: {report}"),
+    }
+}
 
 /// The 4 sent notes and the report of the scenario.
 struct Run {
@@ -51,20 +81,16 @@ fn run() -> Run {
     }
 }
 
-/// The colors of `docs/design/review-diagram.html`: a plain node, a node under the pointer.
-fn node_colors(fill: &str, stroke: &str) -> Value {
+/// The colors of a plain node or a node under the pointer.
+fn node_colors((fill, stroke): (&str, &str)) -> Value {
     json!({ "fill": fill, "stroke": stroke, "strokeWidth": "1px" })
-}
-
-fn plain() -> Value {
-    node_colors("rgb(35, 35, 37)", "rgb(71, 71, 75)")
 }
 
 /// A dot is a circle with a radius of 4 px in the accent color.
 fn assert_dot(dot: &Value, what: &str, r: &Value) {
     assert_eq!(
         dot,
-        &json!({ "fill": ACCENT, "r": 4 }),
+        &json!({ "fill": theme(r).accent, "r": 4 }),
         "no dot or a wrong dot at the {what}: {r}"
     );
 }
@@ -150,23 +176,29 @@ fn review_diagram_notes_on_nodes_and_edges_have_the_label_as_quote_and_a_dot() {
 #[ignore = "needs a running agterm"]
 fn review_diagram_node_colors_match_the_design() {
     let r = run().report;
-    assert_eq!(r["plain"], plain(), "wrong colors of a plain node: {r}");
+    let c = theme(&r);
+    eprintln!(
+        "live: the page runs in the {} theme",
+        if std::ptr::eq(c, &DARK) {
+            "dark"
+        } else {
+            "light"
+        }
+    );
+    let plain = node_colors(c.plain);
+    assert_eq!(r["plain"], plain, "wrong colors of a plain node: {r}");
     assert_eq!(
         r["hover"],
-        node_colors("rgb(44, 44, 46)", "rgb(136, 136, 139)"),
+        node_colors(c.hover),
         "wrong colors of a node under the pointer: {r}"
     );
-    assert_eq!(r["afterHover"], plain(), "the hover stays: {r}");
+    assert_eq!(r["afterHover"], plain, "the hover stays: {r}");
     assert_eq!(
         r["open"],
-        json!({ "fill": "rgb(35, 35, 37)", "stroke": ACCENT, "strokeWidth": "1.5px" }),
+        json!({ "fill": c.plain.0, "stroke": c.accent, "strokeWidth": "1.5px" }),
         "wrong colors of the node of the open card: {r}"
     );
-    assert_eq!(
-        r["afterOpen"],
-        plain(),
-        "the accent stays after Cancel: {r}"
-    );
+    assert_eq!(r["afterOpen"], plain, "the accent stays after Cancel: {r}");
 }
 
 #[test]
