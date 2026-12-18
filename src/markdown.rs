@@ -242,7 +242,11 @@ impl Renderer {
                 self.html("<hr>");
                 self.plain(" ");
             }
-            Event::TaskListMarker(done) => self.text(if done { "[x] " } else { "[ ] " }),
+            Event::TaskListMarker(done) => {
+                // The box only shows the state: no input, no tabindex, no click action.
+                self.html(&format!(r#"<span class="task" role="checkbox" aria-checked="{done}" aria-readonly="true"></span>"#));
+                self.plain(if done { "[x] " } else { "[ ] " });
+            }
             Event::FootnoteReference(_) => {}
         }
     }

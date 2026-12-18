@@ -128,6 +128,37 @@ fn fixture_html_of_every_block_kind() {
 }
 
 #[test]
+fn task_items_show_a_read_only_checkbox_and_no_marker_text() {
+    let doc = render(FIXTURE);
+    for (at, checked, text) in [
+        ("h2:Rollout/li5", false, "open task"),
+        ("h2:Rollout/li6", true, "done task"),
+    ] {
+        let tail = &doc.html[doc.html.find(&format!("data-at=\"{at}\"")).expect(at)..];
+        let item = &tail[..tail.find("</li>").expect("end of the item")];
+        let start = item.find('>').expect("end of the start tag") + 1;
+        let body = &item[start..];
+        assert_eq!(
+            body,
+            format!(
+                "<span class=\"task\" role=\"checkbox\" aria-checked=\"{checked}\" \
+                 aria-readonly=\"true\"></span>{text}"
+            ),
+            "{at}"
+        );
+        assert!(
+            !body.contains("[ ]") && !body.contains("[x]"),
+            "{at}: {body}"
+        );
+        // The box only shows the state: no input, no tabindex and no click action.
+        assert!(
+            !item.contains("<input") && !body.contains("tabindex"),
+            "{at}"
+        );
+    }
+}
+
+#[test]
 fn table_with_alignment_row() {
     let doc = render("| A | B | C | D |\n|:--|:-:|--:|---|\n| 1 | 2 | 3 | 4 |\n");
     assert_eq!(ats(&doc), ["tr1", "tr2"]);

@@ -221,7 +221,7 @@ function diagram(e) {
 // `diagram` adds the section "Flow" with a flowchart, as `diagram()` builds it.
 // `storage` is the object behind localStorage, "missing" (no localStorage), "throws" (each
 // access throws) or "full" (setItem throws).
-function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: withDiagram = false, storage = {} } = {}) {
+function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: withDiagram = false, storage = {}, tasks = false } = {}) {
   const doc = { activeElement: null, listeners: {}, parentNode: null };
   const e = (tag, attrs, kids) => make(doc, tag, attrs, kids);
   const para = (id, at, q, kids) => e("p", { id, "data-at": at, "data-q": q, tabindex: "0" }, kids);
@@ -236,6 +236,12 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
   const table = e("table", { id: "table" }, [e("tbody", {}, [tr1, tr2])]);
   const wrap = e("div", { class: "table-wrap", id: "wrap" }, [table]);
   const empty = e("pre", { id: "empty", "data-at": "h2:A/code1", tabindex: "0" });
+  // A task list as the markdown renderer writes it: the box is an empty span, the item keeps
+  // the marker text in data-q.
+  const task = (n, checked, text) => e("li", { id: `task${n}`, "data-at": `h2:A/li${n}`, "data-q": `[${checked ? "x" : " "}] ${text}`, tabindex: "0" }, [
+    e("span", { id: `box${n}`, class: "task", role: "checkbox", "aria-checked": String(checked), "aria-readonly": "true" }), text,
+  ]);
+  const taskList = tasks ? [e("ul", { id: "tasks" }, [task(3, false, "open task"), task(4, true, "done task")])] : [];
   // Three sections as the markdown renderer writes them: "A" with a heading, one without a name
   // (it starts with a paragraph), and "Empty" that has a button and no block.
   const marker = (id) => e("button", { id, class: "block-marker", type: "button" });
@@ -244,7 +250,7 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
     marker("mk"), heading,
     para("p1", "h2:A/p1", "First paragraph.", ["First ", link, " paragraph."]),
     para("p2", "h2:A/p2", "Second paragraph.", ["Second paragraph."]),
-    e("ul", { id: "outer" }, [li1]), wrap, empty, earlier,
+    e("ul", { id: "outer" }, [li1]), ...taskList, wrap, empty, earlier,
   ]);
   const sec2 = e("section", { id: "sec2", class: "block" }, [
     marker("mk2"), para("p3", "p1", "Intro text.", ["Intro text."]),
@@ -427,6 +433,38 @@ test("a list item: the card goes before its nested list, or at its end", () => {
   assert.equal(p.$("card").nextSibling, null);
   assert.ok(!p.$("li1").classList.contains("card-here"), "the old block loses the class");
   assert.ok(p.$("li2").classList.contains("card-here"));
+});
+
+const boxes = (p) => [p.$("box3"), p.$("box4")].map((b) => b.getAttribute("aria-checked"));
+
+test("a task item: a click on the item or on its box opens the card, the box stays", () => {
+  for (const id of ["task4", "box4"]) {
+    const p = load({ tasks: true });
+    p.click(p.$(id));
+    assert.equal(p.$("card").hidden, false, id);
+    assert.equal(p.$("card").parentNode, p.$("task4"), id);
+    assert.equal(p.text("card-quote"), "[x] done task", id);
+    p.dispatch(p.$(id), "click");
+    p.key(" ", { target: p.$("task4") });
+    p.key("Enter", { target: p.$("task3") });
+    p.click(p.$("box3"));
+    assert.deepEqual(boxes(p), ["false", "true"], id);
+  }
+});
+
+test("a note on a task item keeps the address and the quote with the marker", () => {
+  const p = load({ tasks: true });
+  p.add(p.$("box4"), "who checked it?");
+  p.add(p.$("task3"), "when?");
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{
+    done: true,
+    notes: [
+      { at: "h2:A/li4", quote: "[x] done task", note: "who checked it?" },
+      { at: "h2:A/li3", quote: "[ ] open task", note: "when?" },
+    ],
+  }]);
+  assert.deepEqual(boxes(p), ["false", "true"]);
 });
 
 test("a table row: the card goes after the table wrapper, not into it", () => {
