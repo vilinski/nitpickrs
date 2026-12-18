@@ -128,11 +128,11 @@ fn draw(source: &str) -> Result<Drawn, DiagramError> {
             }
         }
     }
-    let theme = theme::theme();
+    let theme = theme::theme(graph.kind);
     let config = theme::layout();
     let mut layout = compute_layout(&graph, &theme, &config);
     repair::repair(graph.direction, &mut layout);
-    let svg = render_svg(&layout, &theme, &config);
+    let svg = theme::frame(render_svg(&layout, &theme, &config), &layout, &config);
     Ok((graph, layout, svg, authors))
 }
 

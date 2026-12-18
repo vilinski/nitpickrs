@@ -260,3 +260,164 @@ fn the_fixture_has_the_3_diagram_types() {
         .svg;
     assert_eq!(node_ids(&elements(&svg)).len(), 10, "{svg}");
 }
+
+/// The elements of the line of the edge whose address ends with `edge:<pair>`.
+fn edge_line<'a>(list: &'a [Element], pair: &str) -> &'a Element {
+    let end = format!("edge:{pair}");
+    let i = list
+        .iter()
+        .position(|e| e.name == "g" && e.get("data-at").ends_with(&end))
+        .unwrap_or_else(|| panic!("no edge {pair}"));
+    list[i + 1..]
+        .iter()
+        .find(|e| e.get("class") == "edgePath")
+        .expect("the line of the edge")
+}
+
+/// The last straight piece of a path with `M`, `L` and `Q` commands: its start and end point.
+fn last_piece(d: &str) -> ((f64, f64), (f64, f64)) {
+    let mut points = Vec::new();
+    let mut last = ' ';
+    for part in d.split_whitespace() {
+        if let Some(c) = part.chars().next().filter(char::is_ascii_alphabetic) {
+            last = c;
+            continue;
+        }
+        let (x, y) = part.split_once(',').unwrap_or_else(|| panic!("{d}"));
+        let parse = |t: &str| t.parse::<f64>().unwrap_or_else(|e| panic!("{t:?}: {e}"));
+        points.push((last, (parse(x), parse(y))));
+    }
+    let n = points.len();
+    assert!(
+        n >= 2 && points[n - 1].0 == 'L',
+        "the path ends with no line: {d}"
+    );
+    (points[n - 2].1, points[n - 1].1)
+}
+
+/// The distance from `p` to the drawn outline of a cylinder: the top of the top ellipse, the
+/// 2 sides and the bottom of the bottom ellipse.
+fn cylinder_outline_distance(list: &[Element], id: &str, p: (f64, f64)) -> f64 {
+    let group = node_groups(list, id)[0];
+    let ellipses: Vec<&Element> = group.iter().filter(|e| e.name == "ellipse").collect();
+    let side = group.iter().find(|e| e.name == "rect").expect("the body");
+    let (x0, x1) = (side.num("x"), side.num("x") + side.num("width"));
+    let (y0, y1) = (side.num("y"), side.num("y") + side.num("height"));
+    let mut outline = Vec::new();
+    for (e, up) in [(ellipses[0], -1.0), (ellipses[1], 1.0)] {
+        let (cx, cy, rx, ry) = (e.num("cx"), e.num("cy"), e.num("rx"), e.num("ry"));
+        for i in 0..=2000 {
+            let t = std::f64::consts::PI * f64::from(i) / 2000.0;
+            outline.push((cx - rx * t.cos(), cy + up * ry * t.sin()));
+        }
+    }
+    for i in 0..=500 {
+        let y = y0 + (y1 - y0) * f64::from(i) / 500.0;
+        outline.push((x0, y));
+        outline.push((x1, y));
+    }
+    outline
+        .iter()
+        .map(|o| (o.0 - p.0).hypot(o.1 - p.1))
+        .fold(f64::MAX, f64::min)
+}
+
+#[test]
+fn the_edge_yes_ends_straight_on_the_cache() {
+    let svg = render(sources()[0], "d", 1).expect("the flowchart").svg;
+    let list = elements(&svg);
+    let d = edge_line(&list, "Cached->Cache").get("d");
+    let (start, end) = last_piece(d);
+    let length = (end.0 - start.0).hypot(end.1 - start.1);
+    assert!(length >= 12.0, "the last piece is {length} long: {d}");
+    let (dx, dy) = ((end.0 - start.0).abs(), (end.1 - start.1).abs());
+    assert!(
+        dx < 0.01 || dy < 0.01,
+        "the last piece is not straight: {d}"
+    );
+    let distance = cylinder_outline_distance(&list, "Cache", end);
+    assert!(
+        distance <= 2.0,
+        "the end {end:?} is {distance} from the Cache: {d}"
+    );
+    // The piece comes from outside, so the arrowhead points into the shape, not along it.
+    let cache = node_box(&list, "Cache");
+    let middle = (start.0.midpoint(end.0), start.1.midpoint(end.1));
+    let outside = Rect {
+        x0: middle.0,
+        y0: middle.1,
+        x1: middle.0,
+        y1: middle.1,
+    };
+    assert!(
+        !outside.touches(&cache),
+        "the last piece runs along the Cache {cache:?}: {d}"
+    );
+    assert!(
+        end.0 >= cache.x0 + 12.0 && end.0 <= cache.x1 - 12.0 && start.1 < end.1,
+        "the edge does not end on the top of the Cache {cache:?}: {d}"
+    );
+}
+
+#[test]
+fn the_edge_no_shows_its_line_beside_the_label() {
+    let svg = render(sources()[0], "d", 1).expect("the flowchart").svg;
+    let list = elements(&svg);
+    let d = edge_line(&list, "Cached->DB").get("d");
+    let points = line_points(d);
+    let (start, end) = (points[0], points[points.len() - 1]);
+    assert!(
+        (start.1 - end.1).abs() < 0.01,
+        "the edge is not straight: {d}"
+    );
+    let (_, no) = labels(&list)
+        .into_iter()
+        .find(|(at, _)| at.ends_with("edge:Cached->DB"))
+        .expect("the label no");
+    let (cached, db) = (node_box(&list, "Cached"), node_box(&list, "DB"));
+    assert!(start.0 <= cached.x1 && end.0 >= db.x0, "{d}");
+    let before = no.x0 - cached.x1;
+    let after = db.x0 - no.x1;
+    assert!(
+        before >= 14.0,
+        "{before} between Cached? and no {no:?}: {d}"
+    );
+    assert!(after >= 14.0, "{after} between no {no:?} and Database: {d}");
+    assert_free_labels(&svg);
+}
+
+/// The width of the diagram block of the review page in px.
+const BLOCK: f64 = 632.0;
+
+/// The size of the text of an SVG in the block, in px.
+fn text_px(svg: &str) -> f64 {
+    let list = elements(svg);
+    let width = list[0].num("width");
+    let view = numbers(list[0].get("viewBox"))[2];
+    let font = list
+        .iter()
+        .filter(|e| e.name == "text")
+        .map(|e| e.num("font-size"))
+        .fold(f64::MAX, f64::min);
+    font * width / view * (BLOCK / width).min(1.0)
+}
+
+#[test]
+fn the_sequence_text_is_at_least_10_px_in_the_block() {
+    let svg = render(sources()[2], "d", 1)
+        .expect("the sequence diagram")
+        .svg;
+    let px = text_px(&svg);
+    assert!(px >= 10.0, "the text is {px} px");
+    let two = "sequenceDiagram\n    participant A\n    participant B\n    A->>B: hi\n";
+    let px = text_px(&render(two, "d", 1).expect("2 participants").svg);
+    assert!((px - 13.0).abs() < 0.01, "the text is {px} px");
+    for source in [sources()[0], sources()[1]] {
+        let svg = render(source, "d", 1).expect("a diagram").svg;
+        let list = elements(&svg);
+        assert_eq!(
+            list[0].get("width"),
+            numbers(list[0].get("viewBox"))[2].to_string()
+        );
+    }
+}
