@@ -328,3 +328,109 @@ fn the_light_theme_has_its_own_colors() {
         .count();
     assert_eq!(differ, p.light.len(), "each light color differs from dark");
 }
+
+/// The rules of `review.css` for the box of a task item: the selector and the declarations.
+fn task_rules() -> Vec<(String, BTreeMap<String, String>)> {
+    asset("review.css")
+        .lines()
+        .filter_map(|line| line.split_once('{'))
+        .filter(|(selector, _)| selector.contains(".task"))
+        .map(|(selector, body)| {
+            let body = body.strip_suffix('}').expect("1 rule on 1 line");
+            let decls = body
+                .split(';')
+                .filter_map(|d| d.split_once(':'))
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect();
+            (selector.to_owned(), decls)
+        })
+        .collect()
+}
+
+fn task_rule(selector: &str) -> BTreeMap<String, String> {
+    task_rules()
+        .into_iter()
+        .find(|(s, _)| s == selector)
+        .unwrap_or_else(|| panic!("no rule {selector} in review.css"))
+        .1
+}
+
+/// A property that paints a color.
+fn paints(property: &str) -> bool {
+    property.contains("color") || property == "background" || property == "border"
+}
+
+/// The color of a property of a rule, as the name of a page variable.
+fn color_var(rule: &BTreeMap<String, String>, property: &str) -> String {
+    let value = rule
+        .get(property)
+        .unwrap_or_else(|| panic!("no {property} in {rule:?}"));
+    let names = used(value);
+    assert_eq!(names.len(), 1, "{property}: {value}");
+    names.into_iter().next().expect("1 name")
+}
+
+#[test]
+fn the_task_box_takes_its_colors_from_the_page_variables() {
+    let p = review();
+    let rules = task_rules();
+    assert!(rules.len() >= 4, "{rules:?}");
+    let mut names = BTreeSet::new();
+    for (selector, decls) in &rules {
+        for (property, value) in decls.iter().filter(|(k, _)| paints(k)) {
+            // Each word is a page variable or a word without a color: no fixed color value.
+            let rest = value
+                .split("var(")
+                .map(|part| part.split_once(')').map_or(part, |(_, after)| after))
+                .collect::<String>();
+            for word in rest.split_whitespace() {
+                assert!(
+                    word == "solid" || word.ends_with("px") || word == "0",
+                    "{selector} {property}: {value} has the fixed value {word}"
+                );
+            }
+            names.extend(used(value));
+        }
+    }
+    assert_eq!(
+        names,
+        ["--acc", "--bg", "--dm"].map(str::to_owned).into(),
+        "the box uses the colors of the page"
+    );
+    for name in &names {
+        let light = resolve(&p, &p.light, name);
+        let dark = resolve(&p, &p.dark, name);
+        assert!(light.starts_with('#') && dark.starts_with('#'), "{name}");
+        assert_ne!(light, dark, "{name} has a light and a dark value");
+    }
+}
+
+#[test]
+fn the_checked_box_differs_from_the_empty_box() {
+    let p = review();
+    let empty = task_rule(".task");
+    let checked = task_rule(".task[aria-checked=true]");
+    let tick = task_rule(".task[aria-checked=true]::before");
+    assert!(
+        !empty.contains_key("background"),
+        "the empty box has no fill"
+    );
+    let line = color_var(&empty, "border");
+    let fill = color_var(&checked, "background");
+    assert_eq!(color_var(&checked, "border-color"), fill);
+    assert_eq!(tick.get("content").map(String::as_str), Some("\"\""));
+    let mark = color_var(&tick, "border");
+    for colors in [&p.light, &p.dark] {
+        let [line, fill, mark] = [&line, &fill, &mark].map(|n| resolve(&p, colors, n));
+        assert_ne!(
+            line, fill,
+            "the checked box has another color than the empty box"
+        );
+        assert_ne!(mark, fill, "the tick stands out from the fill");
+    }
+    // The box replaces the dot of the list item.
+    assert!(
+        asset("review.css").contains("li:has(>.task,>p>.task)::before{content:none}"),
+        "the dot of a task item is hidden"
+    );
+}
