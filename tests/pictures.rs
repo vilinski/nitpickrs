@@ -168,13 +168,13 @@ const QUEUE_SCRIPT: &str = "<script>\n\
 fn review_page(notes: Vec<Note>) -> String {
     let doc = markdown::render(&fixture("review.md"));
     let placed = place(&doc, notes);
-    review::render("Plan", &doc, &placed, TIMEOUT_SECS, IDLE_SECS)
+    review::render("Plan", &doc, &placed, TIMEOUT_SECS, IDLE_SECS, None)
 }
 
 #[test]
 fn ask_page_has_the_fake_terminal() {
     let q = question::parse(&fixture("ask.md")).expect("parse ask.md");
-    let file = write_page("ask.html", &page::render(&q));
+    let file = write_page("ask.html", &page::render(&q, TIMEOUT_SECS, None));
     assert_fake_terminal_first("ask.html", &file);
     assert!(file.contains("type=\"radio\""));
     assert!(file.contains("Recommended"));
@@ -309,7 +309,7 @@ fn review_diagram_page_has_dots_and_earlier_notes() {
             ),
         ],
     );
-    let html = review::render("Plan", &doc, &placed, TIMEOUT_SECS, IDLE_SECS);
+    let html = review::render("Plan", &doc, &placed, TIMEOUT_SECS, IDLE_SECS, None);
     let html = html.replacen("</body>", &format!("{DIAGRAM_SCRIPT}</body>"), 1);
     let file = write_page("review-diagram.html", &html);
     assert_fake_terminal_first("review-diagram.html", &file);

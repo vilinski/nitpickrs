@@ -23,6 +23,7 @@ fn page_script_collects_and_sends_the_notes() {
         .arg(root().join("tests/review_harness.js"))
         .arg(root().join("assets/bridge.js"))
         .arg(root().join("assets/review.js"))
+        .arg(root().join("assets/page.js"))
         .output()
         .unwrap_or_else(|e| {
             panic!(
@@ -55,7 +56,7 @@ fn note(at: &str, quote: Option<&str>, text: &str) -> Note {
 fn page(notes: Vec<Note>) -> String {
     let doc = markdown::render(SRC);
     let placed = place(&doc, notes);
-    render("Plan", &doc, &placed, 90, 240)
+    render("Plan", &doc, &placed, 90, 240, None)
 }
 
 /// The header of an earlier note: the name of the section, the tag, `Previous run · read-only`.
@@ -122,7 +123,7 @@ fn page_has_the_card_the_queue_and_the_send_button() {
 #[test]
 fn the_top_bar_has_the_title_the_number_of_notes_and_the_time() {
     let doc = markdown::render(SRC);
-    let html = render("Plan <b>&\"x\"", &doc, &[], 90, 240);
+    let html = render("Plan <b>&\"x\"", &doc, &[], 90, 240, None);
     let bar = html.find("<header class=\"top-bar\">").expect("top bar");
     let end = html.find("</header>").expect("end of the top bar");
     let top = &html[bar..end];
@@ -130,11 +131,17 @@ fn the_top_bar_has_the_title_the_number_of_notes_and_the_time() {
     assert!(top.contains("<span class=\"tt\">Plan &lt;b&gt;&amp;&quot;x&quot;</span>"));
     assert!(top.contains("<span id=\"note-count\">0 notes</span>"));
     // The time is hidden until the script starts the clock: no terminal, no time.
-    assert!(top.contains("<span id=\"countdown\" hidden>"));
+    // A click on the time pauses it, so it is a button.
+    assert!(top.contains("<button type=\"button\" id=\"countdown\""));
+    assert!(top.contains(" hidden><svg aria-hidden=\"true\"><use href=\"#i-clock\"/>"));
     assert!(top.contains("<use href=\"#i-clock\"/>"));
     assert!(top.contains("<span id=\"countdown-text\"></span>"));
     // The slot of the theme menu is the last item on the right. The bridge fills it.
     assert!(top.ends_with("<span id=\"theme\"></span></span>"));
+    // The line of the pause is under the bar.
+    assert!(html[end..].starts_with(
+        "</header>\n<div id=\"paused\" hidden>Paused. Click the time to continue.</div>"
+    ));
     let head = &html[..html.find("</head>").expect("end of head")];
     assert!(
         head.contains("const nitpick"),
@@ -150,7 +157,9 @@ fn the_top_bar_has_the_title_the_number_of_notes_and_the_time() {
 #[test]
 fn the_icons_are_symbols_of_the_page() {
     let html = page(vec![]);
-    for id in ["dots", "file", "clock", "quote", "note", "edit", "remove"] {
+    for id in [
+        "dots", "file", "clock", "pause", "quote", "note", "edit", "remove",
+    ] {
         assert_eq!(
             html.matches(&format!("<symbol id=\"i-{id}\" viewBox=\"0 0 24 24\""))
                 .count(),
@@ -159,7 +168,7 @@ fn the_icons_are_symbols_of_the_page() {
         );
     }
     // The symbols carry the stroke and the fill.
-    assert_eq!(html.matches("stroke=\"currentColor\"").count(), 6);
+    assert_eq!(html.matches("stroke=\"currentColor\"").count(), 7);
     assert!(html.contains("<symbol id=\"i-dots\" viewBox=\"0 0 24 24\" fill=\"currentColor\">"));
     // The marker button of the first section uses a symbol.
     assert!(html.contains("<use href=\"#i-dots\"/>"));
@@ -197,8 +206,20 @@ fn the_page_has_no_style_of_the_ask_page_and_no_external_resource() {
 #[test]
 fn data_timeout_and_data_idle_are_the_times() {
     let doc = markdown::render(SRC);
-    let html = render("Plan", &doc, &[], 7, 3);
+    let html = render("Plan", &doc, &[], 7, 3, None);
     assert!(html.contains("<main id=\"review\" data-timeout=\"7\" data-idle=\"3\">"));
+}
+
+#[test]
+fn data_kept_holds_the_escaped_notes_of_the_last_round() {
+    let doc = markdown::render(SRC);
+    let kept = r#"{"notes":[{"at":"h2:A/p1","note":"a <b> & \"c\""}],"draft":0}"#;
+    let html = render("Plan", &doc, &[], 7, 3, Some(kept));
+    assert!(html.contains(concat!(
+        "<main id=\"review\" data-timeout=\"7\" data-idle=\"3\" data-kept=\"",
+        "{&quot;notes&quot;:[{&quot;at&quot;:&quot;h2:A/p1&quot;,&quot;note&quot;:",
+        "&quot;a &lt;b&gt; &amp; \\&quot;c\\&quot;&quot;}],&quot;draft&quot;:0}\">"
+    )));
 }
 
 #[test]
@@ -277,7 +298,7 @@ fn the_quote_is_left_out_when_it_is_the_name_of_the_section() {
 fn a_section_without_a_name_has_no_name_in_the_header() {
     let doc = markdown::render("para one\n\n## B\n\ntext\n");
     let placed = place(&doc, vec![note("p1", Some("para one"), "x")]);
-    let html = render("Plan", &doc, &placed, 90, 240);
+    let html = render("Plan", &doc, &placed, 90, 240, None);
     let expected = format!(
         "<aside class=\"earlier\">{}<span class=\"q\">para one</span>",
         header("", "")
@@ -286,7 +307,7 @@ fn a_section_without_a_name_has_no_name_in_the_header() {
     assert!(!html.contains("class=\"et\""));
     // A changed block without a name has the tag alone.
     let placed = place(&doc, vec![note("p1", Some("a gone phrase"), "x")]);
-    let html = render("Plan", &doc, &placed, 90, 240);
+    let html = render("Plan", &doc, &placed, 90, 240, None);
     assert!(html.contains(&header("", "text changed")), "{html}");
 }
 
@@ -335,7 +356,7 @@ fn title_and_notes_are_escaped() {
         block: None,
         changed: false,
     });
-    let html = render("<script>alert(1)</script>", &doc, &placed, 90, 240);
+    let html = render("<script>alert(1)</script>", &doc, &placed, 90, 240, None);
     assert!(html.contains("<title>&lt;script&gt;alert(1)&lt;/script&gt;</title>"));
     assert!(!html.contains("<img"));
     assert!(!html.contains("<script>alert"));
@@ -355,7 +376,7 @@ fn a_note_with_an_unknown_block_index_goes_to_the_list() {
         block: Some(3),
         changed: false,
     }];
-    let html = render("T", &doc, &placed, 5, 3);
+    let html = render("T", &doc, &placed, 5, 3, None);
     assert!(html.contains("Earlier notes without a matching block"));
 }
 
@@ -385,4 +406,31 @@ fn styles_and_scripts_stay_small() {
     );
     // Raised from 23 000 for the light and the dark color theme.
     assert!(size <= 23_500, "{names:?}: {size} bytes");
+}
+
+#[test]
+fn chip_click_never_adds_or_resets_time() {
+    scenario::run("a click on the chip");
+}
+
+#[test]
+fn pause_stops_the_time_and_shows_the_paused_line() {
+    scenario::run("a pause stops|after the resume|while paused");
+}
+
+#[test]
+fn a_change_restarts_the_time() {
+    scenario::run("each change starts|the hard limit");
+}
+
+#[path = "common/scenario.rs"]
+mod scenario;
+
+#[test]
+fn a_whole_diagram_note_opens_for_timeline_and_gantt() {
+    scenario::run("schedule block");
+}
+#[test]
+fn a_click_on_a_gantt_task_and_a_timeline_period_opens_a_note_with_a_dot() {
+    scenario::run("schedule node");
 }

@@ -58,3 +58,16 @@ flowchart LR
     style S fill:hsl(200, 50%, 40%)
     style N fill:teal
 ```
+
+```mermaid
+%%{init: {"themeCSS":"a{fill:url(https://evil.example/x)}"}}%%
+timeline
+    Now : <script>alert(13)</script> : <a href='bad'>link</a> : <img onerror='bad'> : A long label that must stay inside the card even when the text contains many words
+```
+
+```mermaid
+%%{init: {"themeCSS":"a{fill:url(https://evil.example/x)}"}}%%
+gantt
+    <script>alert(14)</script> :safe, 2026-01-01, 2d
+    <style>body{display:none}</style> :after safe, 1d
+```

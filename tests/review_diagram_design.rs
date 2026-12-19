@@ -207,3 +207,99 @@ fn the_design_page_and_the_plan_have_the_color_by_meaning() {
     .expect("the plan exists");
     assert!(plan.contains("color by meaning"));
 }
+
+const SCHEDULE: &str = include_str!("../docs/design/review-timeline.html");
+const CSS: &str = include_str!("../assets/review.css");
+const THEME: &str = include_str!("../assets/theme.css");
+
+fn pair<'a>(css: &'a str, key: &str) -> [&'a str; 2] {
+    let value = root_var(css, key)
+        .strip_prefix("light-dark(")
+        .unwrap()
+        .strip_suffix(')')
+        .unwrap();
+    let (light, dark) = value.split_once(',').unwrap();
+    [light, dark]
+}
+
+#[test]
+fn the_timeline_and_gantt_colors_are_defined_in_both_themes() {
+    for svg in SCHEDULE.split("<svg ").skip(1) {
+        for reference in svg.split("var(--dg-").skip(1) {
+            let key = format!("dg-{}", reference.split(')').next().unwrap());
+            let value = root_var(CSS, &key);
+            if let Some(alias) = value.strip_prefix("var(--") {
+                let name = alias.trim_end_matches(')');
+                pair(
+                    if CSS.contains(&format!("--{name}:")) {
+                        CSS
+                    } else {
+                        THEME
+                    },
+                    name,
+                );
+            } else {
+                pair(CSS, &key);
+            }
+        }
+    }
+}
+
+fn luminance(color: &str) -> f64 {
+    let channel = |i| {
+        let v = f64::from(u8::from_str_radix(&color[i..i + 2], 16).unwrap()) / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+}
+
+#[test]
+fn the_text_on_each_timeline_and_gantt_fill_is_readable() {
+    for key in ["dg-bf", "dg-gf", "dg-af", "dg-vf", "dg-pf"] {
+        for (fill, text) in pair(CSS, key)
+            .into_iter()
+            .zip(pair(if CSS.contains("--fg:") { CSS } else { THEME }, "fg"))
+        {
+            let a = luminance(fill);
+            let b = luminance(text);
+            assert!(
+                (a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5,
+                "{fill} {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_timeline_page_has_both_themes_and_no_external_resource() {
+    for theme in ["light", "dark"] {
+        let section = SCHEDULE
+            .split_once(&format!("<section data-theme=\"{theme}\">"))
+            .unwrap()
+            .1
+            .split("</section>")
+            .next()
+            .unwrap();
+        assert_eq!(section.matches("<svg ").count(), 2);
+        assert!(section.contains("node:gantt_1"));
+        assert_eq!(section.matches("class=\"dot\"").count(), 1);
+        assert!(
+            section
+                .split_once("node:1:Week 1")
+                .unwrap()
+                .1
+                .split("</g>")
+                .next()
+                .unwrap()
+                .contains("class=\"dot\"")
+        );
+        assert!(!section.contains("=\"#"));
+    }
+    for pattern in ["https:", "http:", "url(", " src=", " href=", "\u{2014}"] {
+        assert!(!SCHEDULE.contains(pattern));
+    }
+}

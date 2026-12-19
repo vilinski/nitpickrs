@@ -183,15 +183,15 @@ fn flow_results(status_fails: bool) -> Vec<(crate::answer::Outcome, u8)> {
     use crate::flow::{ask, review};
     use std::time::Duration;
 
-    let long = Duration::from_secs(60);
+    let render = |_: Option<&str>| "<html>".to_string();
     let root = Root::new("flowask");
     let f = FakeRunner::new(dismissed_queue(status_fails));
-    let asked = ask(&mut presenter(&f, &root), "<html>", long, Duration::ZERO).unwrap();
+    let asked = ask(&mut presenter(&f, &root), render, Duration::ZERO).unwrap();
     assert_eq!(f.calls.borrow().len(), 5);
 
     let root = Root::new("flowreview");
     let f = FakeRunner::new(dismissed_queue(status_fails));
-    let reviewed = review(&mut presenter(&f, &root), "<html>", long, Duration::ZERO).unwrap();
+    let reviewed = review(&mut presenter(&f, &root), render, Duration::ZERO).unwrap();
     assert_eq!(f.calls.borrow().len(), 5);
 
     [asked, reviewed]

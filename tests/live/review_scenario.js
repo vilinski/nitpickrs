@@ -655,6 +655,23 @@
   }
 
   const MODES = {
+    pause: async function () {
+      $("countdown").click();
+      await sleep(5000);
+      expect($("countdown-text").textContent.endsWith(" paused"), "missing pause");
+      $("countdown").click();
+    },
+    schedule: async function () {
+      await waitForSettled();
+      for (const id of ["1/node:1:Week 1","2/node:gantt_1"]) {
+        const at = "h2:Schedule/diagram"+id;
+        const el = await clickBlock(at);
+        writeNote("note "+at);
+        $("card-add").click();
+        expect(el.dot && el.dot.it === el,"missing dot for "+at);
+      }
+      $("send").click();
+    },
     look: modeLook,
     notes: modeNotes,
     long: modeLong,

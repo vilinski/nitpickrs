@@ -1,7 +1,7 @@
 //! Renders the `ask` page: one self-contained HTML5 document.
 //!
-//! The cards are built here in Rust. The page script only reads the form and submits it.
-//! The output is deterministic, so a golden file can pin it.
+//! The cards are built here in Rust. The page script reads the form, counts the time down and
+//! submits it. The output is deterministic, so a golden file can pin it.
 
 use std::fmt::Write as _;
 
@@ -13,6 +13,31 @@ const CSS: &str = include_str!("../assets/page.css");
 /// The terminal bridge, the panel fit and the theme menu of both pages.
 const BRIDGE_JS: &str = include_str!("../assets/bridge.js");
 const JS: &str = include_str!("../assets/page.js");
+
+/// The icons of the time on both pages: the clock and the pause. The box takes no room.
+pub(crate) const TIME_ICONS: &str = concat!(
+    "<svg style=\"position:absolute;width:0;height:0\" aria-hidden=\"true\">\n",
+    "<symbol id=\"i-clock\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
+    "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
+    "<circle cx=\"12\" cy=\"12\" r=\"9\"/><polyline points=\"12 7 12 12 15 14\"/></symbol>",
+    "<symbol id=\"i-pause\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
+    "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
+    "<circle cx=\"12\" cy=\"12\" r=\"9\"/><line x1=\"10\" y1=\"9\" x2=\"10\" y2=\"15\"/>",
+    "<line x1=\"14\" y1=\"9\" x2=\"14\" y2=\"15\"/></symbol>",
+    "</svg>\n",
+);
+
+/// The time of both pages: a button that pauses the count. The page script shows it when a
+/// terminal runs the page and the page has a time. The line under it tells how to go on.
+pub(crate) const TIME: &str = concat!(
+    "<button type=\"button\" id=\"countdown\" title=\"Pause or continue the time\" hidden>",
+    "<svg aria-hidden=\"true\"><use href=\"#i-clock\"/></svg>",
+    "<span id=\"countdown-text\"></span></button>",
+);
+
+/// The line that shows while the time is paused.
+pub(crate) const PAUSED: &str =
+    "<div id=\"paused\" hidden>Paused. Click the time to continue.</div>\n";
 
 /// Escapes text for HTML text and attribute values.
 pub(crate) fn escape(s: &str) -> String {
@@ -80,10 +105,22 @@ pub(crate) fn document(title: &str, css: &str, main: &str, js: &str) -> String {
 }
 
 /// Renders the page for one question.
+///
+/// `timeout_secs` goes to the page as `data-timeout`: the page counts down from it, starts
+/// again at each typed change of the note, and sends the answer with `"timeout":true` at the
+/// end. `kept` is the JSON of the answer of the last round (`{"q1":[...],"note":"..."}`): the
+/// page fills it in again.
 #[must_use]
-pub fn render(q: &Question) -> String {
+pub fn render(q: &Question, timeout_secs: u64, kept: Option<&str>) -> String {
     let kind = if q.multi { "checkbox" } else { "radio" };
-    let mut out = String::from("<main>\n");
+    let mut out = format!("<main data-timeout=\"{timeout_secs}\"");
+    if let Some(k) = kept {
+        let _ = write!(out, " data-kept=\"{}\"", escape(k));
+    }
+    out.push_str(">\n");
+    out.push_str(TIME_ICONS);
+    let _ = writeln!(out, "<header class=\"hl\">{TIME}</header>");
+    out.push_str(PAUSED);
     let _ = writeln!(out, "<h1>{}</h1>", escape(&q.ask));
     // Multi select preselects every recommended option. Single select preselects only the first.
     let first_recommended = q.options.iter().position(|c| c.recommended);

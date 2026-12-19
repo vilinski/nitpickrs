@@ -1,5 +1,6 @@
 // Runs bridge.js and review.js in a small fake page and checks how the review page behaves.
-// Usage: node review_harness.js <bridge.js> <review.js>. Both run in order in one context.
+// With `ask: true` it runs bridge.js and page.js in a fake ask page.
+// Usage: node review_harness.js <bridge.js> <review.js> <page.js>. The bridge runs first.
 // The fake has a tree with events that bubble, a host, a clock, timers and a selection.
 // Exit code 0 when all cases pass.
 "use strict";
@@ -7,17 +8,21 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-const sources = process.argv.slice(2).map((p) => fs.readFileSync(p, "utf8"));
+const [bridgeJs, reviewJs, askJs] = process.argv.slice(2,5).map((p) => fs.readFileSync(p, "utf8"));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 // ---- the fake tree ----
 
-// One simple selector: #id, .class, [attr] or tag.
+// One simple selector: #id, .class, [attr], tag or tag[attr="value"].
 function matches(el, simple) {
   if (el.nodeType !== 1) { return false; }
   if (simple.startsWith("#")) { return el.id === simple.slice(1); }
   if (simple.startsWith(".")) { return el.classList.contains(simple.slice(1)); }
-  if (simple.startsWith("[")) { return el.hasAttribute(simple.slice(1, -1)); }
+  const a = simple.match(/^(\w*)\[([\w-]+)(?:="([^"]*)")?\]$/);
+  if (a) {
+    return (!a[1] || el.tagName.toLowerCase() === a[1]) && el.hasAttribute(a[2])
+      && (a[3] === undefined || el.getAttribute(a[2]) === a[3]);
+  }
   return el.tagName.toLowerCase() === simple;
 }
 const simples = (sel) => sel.split(",").map((s) => s.trim());
@@ -95,6 +100,10 @@ class Element {
     return node;
   }
   appendChild(node) { return this.insertBefore(node, null); }
+  contains(n) {
+    for (; n; n = n.parentNode) { if (n === this) { return true; } }
+    return false;
+  }
   closest(sel) {
     const list = simples(sel);
     for (let n = this; n && n.nodeType === 1; n = n.parentNode) {
@@ -220,8 +229,9 @@ function diagram(e) {
 // `idle` (data-idle; null leaves the attribute out), `mode` ("ok" or "reject": the answer of submit requests).
 // `diagram` adds the section "Flow" with a flowchart, as `diagram()` builds it.
 // `storage` is the object behind localStorage, "missing" (no localStorage), "throws" (each
-// access throws) or "full" (setItem throws).
-function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: withDiagram = false, storage = {}, tasks = false } = {}) {
+// access throws) or "full" (setItem throws). `kept` is the text of data-kept.
+// `ask` loads the ask page: the radios a and b, the note, Send and the time, with page.js.
+function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: withDiagram = false, storage = {}, tasks = false, kept = null, ask = false } = {}) {
   const doc = { activeElement: null, listeners: {}, parentNode: null };
   const e = (tag, attrs, kids) => make(doc, tag, attrs, kids);
   const para = (id, at, q, kids) => e("p", { id, "data-at": at, "data-q": q, tabindex: "0" }, kids);
@@ -266,14 +276,29 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
     e("ul", { id: "queue" }), e("div", { id: "confirm", hidden: true }),
     e("button", { id: "send" }, ["Send without notes"]), e("div", { id: "err" }),
   ]);
+  const chip = e("button", { id: "countdown", hidden: true }, [
+    e("svg", {}, [e("use", { id: "chip-icon", href: "#i-clock" })]), e("span", { id: "countdown-text" }),
+  ]);
+  const paused = e("div", { id: "paused", hidden: true });
   const top = e("header", { class: "top-bar" }, [
-    e("span", { id: "note-count" }, ["0 notes"]),
-    e("span", { id: "countdown", hidden: true }, [e("span", { id: "countdown-text" })]),
-    e("span", { id: "theme" }),
+    e("span", { id: "note-count" }, ["0 notes"]), chip, e("span", { id: "theme" }),
   ]);
   const mainAttrs = { id: "review", "data-timeout": String(timeout) };
   if (idle !== null) { mainAttrs["data-idle"] = String(idle); }
-  const main = e("main", mainAttrs, [top, docEl, cardEl, bar]);
+  if (kept !== null) { mainAttrs["data-kept"] = kept; }
+  const radio = (v) => {
+    const i = Object.assign(e("input", { id: "q1-" + v, name: "q1" }), { type: "radio", value: v, checked: false });
+    return e("label", { class: "card" }, [i]);
+  };
+  const askMain = () => {
+    const attrs = { "data-timeout": String(timeout) };
+    if (kept !== null) { attrs["data-kept"] = kept; }
+    return e("main", attrs, [
+      e("header", { class: "hl" }, [chip]), paused, radio("a"), radio("b"),
+      e("textarea", { id: "note" }), e("button", { id: "send" }), e("div", { id: "err" }),
+    ]);
+  };
+  const main = ask ? askMain() : e("main", mainAttrs, [top, paused, docEl, cardEl, bar]);
   const body = e("body", {}, [main]);
   body.getBoundingClientRect = () => ({ height: 100 });
   body.parentNode = doc;
@@ -320,6 +345,8 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
     body,
     documentElement: new Element("html", doc),
     getElementById: byId,
+    querySelector: (s) => body.querySelector(s),
+    querySelectorAll: (s) => body.querySelectorAll(s),
     createElement: (tag) => new Element(tag, doc),
     createElementNS: (ns, tag) => Object.assign(new Element(tag, doc), { ns }),
     listenerOptions: [],
@@ -337,7 +364,7 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
   };
   fakeStorage(ctx, storage);
   vm.createContext(ctx);
-  for (const source of sources) { vm.runInContext(source, ctx); }
+  for (const source of [bridgeJs, ask ? askJs : reviewJs]) { vm.runInContext(source, ctx); }
 
   // The capture listeners of the window run first, then the event bubbles from the target to
   // the document. stopImmediatePropagation stops both.
@@ -369,8 +396,11 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
     select(text, start) { selection.text = text; selection.start = start; },
     clearSelection() { selection.text = ""; selection.start = null; },
     key(key, props = {}) { return dispatch(props.target || body, "keydown", { key, ...props }); },
-    type(text) { byId("card-note").value = text; dispatch(byId("card-note"), "input"); },
+    type(text, id = "card-note") { byId(id).value = text; dispatch(byId(id), "input"); },
+    // A press of the mouse on the time and its click: a pause or a resume.
+    chip(target = byId("countdown")) { dispatch(target, "mousedown"); dispatch(target, "click"); },
     add(el, text) { p.click(el); p.type(text); p.clickButton("card-add"); },
+    delay(ms) { clock.t += ms; },
     advance(ms) {
       for (let left = ms; left > 0; left -= 500) {
         clock.t += 500;
@@ -723,19 +753,19 @@ test("the deadline with only a started text sends it", () => {
   p.click(p.$("p2"));
   p.type("typing");
   p.advance(20000);
-  assert.deepEqual(p.submits(), [{ done: false, notes: [{ at: "h2:A/p2", quote: "Second paragraph.", note: "typing" }] }]);
+  assert.deepEqual(p.submits(), [{ done: false, notes: [{ at: "h2:A/p2", quote: "Second paragraph.", note: "typing" }], draft: 0 }]);
 });
 
-test("the deadline without notes sends nothing, and keeps checking", () => {
+test("the deadline without notes sends an empty list, without a draft, once", () => {
   const p = load({ timeout: 30 });
   p.click(p.$("p2"));
   p.type("  ");
-  p.advance(40000);
+  p.advance(19500);
   assert.equal(p.submits().length, 0);
-  p.type("late");
   p.advance(500);
+  assert.deepEqual(p.submits(), [{ done: false, notes: [] }]);
+  p.advance(20000);
   assert.equal(p.submits().length, 1);
-  assert.equal(p.submits()[0].done, false);
 });
 
 test("the deadline after Send sends nothing more", () => {
@@ -805,6 +835,7 @@ test("idle with a queue and a started text sends them", () => {
       { at: "h2:A/p1", quote: "First paragraph.", note: "one" },
       { at: "h2:A/p2", quote: "Second paragraph.", note: "typing" },
     ],
+    draft: 1,
   }]);
 });
 
@@ -859,10 +890,9 @@ test("with constant activity the total deadline still sends the notes", () => {
 test("a timeout shorter than the idle time sends at the deadline, not by idleness", () => {
   const p = load({ timeout: 30, idle: 25 });
   p.advance(19500);
-  assert.equal(p.submits().length, 0, "no idle send before the idle time");
-  p.add(p.$("p1"), "one");
+  assert.equal(p.submits().length, 0, "no send before the deadline");
   p.advance(500);
-  assert.deepEqual(p.submits().map((s) => s.notes.length), [1]);
+  assert.deepEqual(p.submits(), [{ done: false, notes: [] }]);
   p.advance(40000);
   assert.equal(p.submits().length, 1);
 });
@@ -882,12 +912,24 @@ test("after a rejected idle send the next tick tries again", async () => {
   assert.deepEqual(p.submits().map((s) => s.done), [false, false]);
 });
 
+test("three rejected timeout submissions try a short error and then close", async () => {
+  for (const ask of [true,false]) {
+    const p = load({ask, timeout:2, mode:"reject"});
+    for (let i=0; i<10; i++) {
+      p.advance(500);
+      await flush();
+    }
+    assert.equal(p.submits().length, 4);
+    assert.deepEqual(p.submits()[3], {failed:true});
+    assert.equal(p.closes(), 1);
+  }
+});
+
 test("a missing or invalid data-idle turns only the idle rule off", () => {
   for (const idle of [null, "abc", "0"]) {
     const p = load({ timeout: 30, idle });
     p.advance(19500);
     assert.equal(p.submits().length, 0, `idle ${idle}: no idle send`);
-    p.add(p.$("p1"), "one");
     p.advance(500);
     assert.equal(p.submits().length, 1, `idle ${idle}: the deadline still works`);
   }
@@ -1202,7 +1244,7 @@ test("the deadline with an open edit sends the new text once, a blank text the o
   edit(p, 0);
   p.type("changed");
   p.advance(20000);
-  assert.deepEqual(p.submits(), [{ done: false, notes: [{ ...FIRST, note: "changed" }, SECOND] }]);
+  assert.deepEqual(p.submits(), [{ done: false, notes: [{ ...FIRST, note: "changed" }, SECOND], previous: "one", draft: 0 }]);
   const q = load({ timeout: 30 });
   q.add(q.$("p1"), "one");
   edit(q, 0);
@@ -1384,28 +1426,316 @@ test("time left: the deadline is the nearer end, 10 s before the timeout", () =>
   assert.equal(p.text("countdown-text"), "0:00 left", "never below zero");
 });
 
-test("time left: only the idle time, and only the deadline", () => {
+test("time left: the deadline alone and an explicit zero", () => {
   const p = load({ timeout: 90, idle: null });
   assert.equal(p.text("countdown-text"), "1:20 left");
   const q = load({ timeout: 0, idle: 75 });
-  assert.equal(q.text("countdown-text"), "1:15 left");
+  assert.equal(q.submits().length, 1);
   q.advance(75000);
   assert.equal(q.text("countdown-text"), "0:00 left");
 });
 
-test("no time without a host, and no time without a deadline or idle time", () => {
+test("no time without a host, and ask expires immediately at zero", () => {
   const p = load({ host: false });
   assert.equal(p.$("countdown").hidden, true);
   assert.equal(p.text("countdown-text"), "");
-  const q = load({ timeout: 0, idle: 0 });
-  assert.equal(q.$("countdown").hidden, true);
-  assert.equal(q.text("countdown-text"), "");
+  const q = load({ ask: true, timeout: 0 });
+  assert.deepEqual(q.submits(), [{timeout:true,q1:[]}]);
+
 });
 
 test("the time left runs in the one interval of 500 ms", () => {
   const p = load();
   assert.equal(p.intervals.length, 1);
   assert.equal(p.intervals[0].ms, 500);
+});
+
+// ---- the time: pause, continue, restart ----
+
+const icon = (p) => p.$("chip-icon").getAttribute("href");
+
+test("a click on the chip does not add or reset time", () => {
+  const p = load({ timeout: 600, idle: 240 });
+  p.advance(100000);
+  assert.equal(p.text("countdown-text"), "2:20 left");
+  for (const target of [p.$("countdown"), p.$("countdown-text"), p.$("chip-icon")]) {
+    p.chip(target);
+    assert.equal(p.text("countdown-text"), "2:20 paused");
+    p.chip(target);
+    assert.equal(p.text("countdown-text"), "2:20 left", "the second click continues");
+  }
+  p.advance(500);
+  assert.equal(p.text("countdown-text"), "2:20 left", "the seconds round up");
+  assert.equal(p.dispatch(p.$("countdown"), "mousedown").defaultPrevented, true, "the focus stays in the note");
+});
+
+test("a pause stops the chip and the time left, and shows the paused look", () => {
+  const p = load({ timeout: 600, idle: 240 });
+  p.advance(48000);
+  p.chip();
+  assert.equal(p.text("countdown-text"), "3:12 paused");
+  assert.ok(p.$("countdown").classList.contains("paused"));
+  assert.equal(icon(p), "#i-pause");
+  assert.equal(p.$("paused").hidden, false);
+  p.advance(3600000);
+  assert.equal(p.text("countdown-text"), "3:12 paused", "a pause has no end");
+  assert.equal(p.submits().length, 0);
+});
+
+test("the time after the resume is the time at the pause", () => {
+  const p = load({ timeout: 600, idle: 240 });
+  p.advance(48000);
+  p.chip();
+  p.advance(100000);
+  p.chip();
+  assert.equal(p.text("countdown-text"), "3:12 left");
+  assert.ok(!p.$("countdown").classList.contains("paused"));
+  assert.equal(icon(p), "#i-clock");
+  assert.equal(p.$("paused").hidden, true);
+  p.advance(1000);
+  assert.equal(p.text("countdown-text"), "3:11 left");
+});
+
+test("the notes are not sent at the deadline while paused, they are after the resume", () => {
+  const p = load({ timeout: 30, idle: 240 });
+  p.add(p.$("p1"), "one");
+  p.advance(5000);
+  p.chip();
+  p.advance(100000);
+  assert.equal(p.submits().length, 0);
+  p.chip();
+  p.advance(14500);
+  assert.equal(p.submits().length, 0, "15 s were left at the pause");
+  p.advance(500);
+  assert.deepEqual(p.submits(), [{ done: false, notes: [FIRST] }]);
+});
+
+test("the idle time does not end while paused", () => {
+  const p = load({ timeout: 600, idle: 10 });
+  p.advance(5000);
+  p.chip();
+  p.advance(60000);
+  assert.equal(p.submits().length, 0);
+  p.chip();
+  p.advance(4500);
+  assert.equal(p.submits().length, 0);
+  p.advance(500);
+  assert.equal(p.submits().length, 1);
+});
+
+test("each change starts the countdown again: typing, add, save and delete", () => {
+  const p = load({ timeout: 30, idle: 240 });
+  const restarts = (what, act) => {
+    p.advance(15000);
+    assert.equal(p.text("countdown-text"), "0:05 left", what + ": before");
+    act();
+    p.advance(500);
+    assert.equal(p.text("countdown-text"), "0:20 left", what);
+  };
+  p.click(p.$("p1"));
+  restarts("typing", () => p.type("one"));
+  restarts("add", () => p.clickButton("card-add"));
+  edit(p, 0);
+  restarts("typing in an edit", () => p.type("changed"));
+  restarts("save", () => p.clickButton("card-add"));
+  restarts("delete", () => p.queue()[0].rm.listeners.click[0]());
+  p.advance(15000);
+  p.key("a");
+  p.dispatch(p.$("p2"), "mousedown");
+  p.advance(500);
+  assert.equal(p.text("countdown-text"), "0:04 left", "an activity is no change");
+  assert.equal(p.submits().length, 0);
+});
+
+test("the hard limit is 600 s for a short timeout: a change does not move it, a pause does", () => {
+  for (const pause of [0, 50000]) {
+    const p = load({ timeout: 30, idle: 240 });
+    p.click(p.$("p1"));
+    let t = 0;
+    const step = () => { p.type("t" + t); p.advance(10000); t += 10000; };
+    while (t < 100000) { step(); }
+    if (pause) { p.chip(); p.advance(pause); p.chip(); }
+    while (t < 590000) { step(); }
+    p.type("last");
+    p.advance(9500);
+    assert.equal(p.submits().length, 0, `pause ${pause}: before the limit`);
+    p.advance(500);
+    assert.deepEqual(p.submits(), [{ done: false, notes: [{ at: "h2:A/p1", quote: "First paragraph.", note: "last" }], draft: 0 }], `pause ${pause}`);
+  }
+});
+
+test("Send and Escape work while paused", () => {
+  const p = load({ timeout: 600, idle: 240 });
+  p.add(p.$("p1"), "one");
+  p.chip();
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{ done: true, notes: [FIRST] }]);
+  const q = load({ timeout: 600, idle: 240 });
+  q.chip();
+  q.key("Escape");
+  assert.equal(q.closes(), 1);
+  const r = load({ timeout: 600, idle: 240 });
+  r.add(r.$("p1"), "one");
+  r.chip();
+  r.click(r.$("p2"));
+  r.type("two");
+  r.clickButton("card-add");
+  assert.equal(r.queue().length, 2, "the notes work");
+  assert.equal(r.text("countdown-text"), "4:00 paused", "a change while paused sets the full time");
+});
+
+test("a delayed timer tick cannot extend a round", () => {
+  for (const action of [p => p.chip(), p => p.type("late")]) {
+    const p = load({timeout:30});
+    p.click(p.$("p1"));
+    p.delay(20001);
+    action(p);
+    p.advance(500);
+    assert.equal(p.submits().length, 1);
+  }
+});
+
+test("cancel after recovery discards a draft and restores the original edit", () => {
+  for (const saved of [false,true]) {
+    const p = load({timeout:30});
+    if (saved) p.add(p.$("p1"), "one");
+    p.click(p.$("p1"));
+    p.type("  unfinished  ");
+    p.advance(20000);
+    const q = load({kept:JSON.stringify(p.submits()[0])});
+    assert.equal(q.$("card-note").value, "  unfinished  ");
+    q.clickButton("card-cancel");
+    assert.deepEqual(q.queue().map(r => r.n), saved ? ["one"] : []);
+  }
+});
+
+test("switching cards saves and restarts, viewing a saved note needs no recovery", () => {
+  const p = load({timeout:30});
+  p.click(p.$("p1"));
+  p.type("one");
+  p.advance(19000);
+  p.click(p.$("p2"));
+  p.advance(1000);
+  assert.equal(p.submits().length, 0);
+  p.click(p.$("p1"));
+  p.advance(19000);
+  assert.deepEqual(p.submits(), [{done:false,notes:[FIRST]}]);
+});
+
+test("the kept notes come back, the started one in an open card", () => {
+  const kept = { notes: [FIRST, SECOND, { at: "h2:gone", note: "lost" }], draft: 1, previous: "two" };
+  const p = load({ kept: JSON.stringify(kept) });
+  assert.deepEqual(p.queue().map((r) => r.n), ["one", "two"], "a note on a missing block is dropped");
+  assert.equal(p.$("card").hidden, false);
+  assert.equal(p.$("card-note").value, "two");
+  assert.equal(p.text("card-add"), "Save note");
+  assert.ok(p.$("p1").classList.contains("noted") && p.$("p2").classList.contains("noted"));
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{ done: true, notes: [FIRST, SECOND] }]);
+  const q = load({ kept: JSON.stringify({ notes: [FIRST] }) });
+  assert.equal(q.$("card").hidden, true, "no draft: no open card");
+  assert.equal(q.queue().length, 1);
+  for (const bad of ["", "{", "[]", '{"notes":3}']) {
+    const r = load({ kept: bad });
+    assert.equal(r.queue().length, 0, `kept ${JSON.stringify(bad)}`);
+  }
+});
+
+// ---- the ask page ----
+
+test("ask: pause keeps the banner visible and stops expiry until resume", () => {
+  const p = load({ask:true, timeout:2});
+  p.chip();
+  p.advance(5000);
+  assert.equal(p.$("paused").hidden, false);
+  assert.equal(p.submits().length, 0);
+  p.chip();
+  assert.equal(p.$("paused").hidden, true);
+  p.advance(2000);
+  assert.equal(p.submits().length, 1);
+});
+
+test("ask: the chip counts down, a click pauses and continues", () => {
+  const p = load({ ask: true, timeout: 90 });
+  assert.equal(p.$("countdown").hidden, false);
+  assert.equal(p.text("countdown-text"), "1:30 left");
+  p.advance(20000);
+  p.chip();
+  assert.equal(p.text("countdown-text"), "1:10 paused");
+  assert.equal(p.$("paused").hidden, false);
+  p.advance(600000);
+  assert.equal(p.submits().length, 0, "no send while paused");
+  p.chip();
+  assert.equal(p.text("countdown-text"), "1:10 left");
+});
+
+test("ask: at the end of the time the page sends a timeout value with the answer", () => {
+  const p = load({ ask: true, timeout: 90 });
+  p.$("q1-b").checked = true;
+  p.dispatch(p.$("q1-b"), "change");
+  p.type("  half a thought ", "note");
+  p.advance(89500);
+  assert.equal(p.submits().length, 0);
+  p.advance(500);
+  assert.deepEqual(p.submits(), [{ timeout: true, q1: ["b"], note: "  half a thought " }]);
+  p.advance(10000);
+  assert.equal(p.submits().length, 1, "once");
+  const q = load({ ask: true, timeout: 90 });
+  q.advance(90000);
+  assert.deepEqual(q.submits(), [{ timeout: true, q1: [] }]);
+});
+
+test("ask: typing in the note starts the countdown again, a radio does not", () => {
+  const p = load({ ask: true, timeout: 90 });
+  p.advance(60000);
+  p.type("x", "note");
+  p.advance(500);
+  assert.equal(p.text("countdown-text"), "1:30 left");
+  p.advance(20000);
+  p.$("q1-a").checked = true;
+  p.dispatch(p.$("q1-a"), "click");
+  p.advance(500);
+  assert.equal(p.text("countdown-text"), "1:09 left");
+});
+
+test("ask: a restart respects both hard limits", () => {
+  for (const timeout of [120,900]) {
+    const p = load({ask:true,timeout});
+    for (let t=0;t<Math.max(600,timeout);t+=100) {
+      p.type("test","note");
+      assert.equal(p.submits().length,0);
+      p.advance(100000);
+    }
+    assert.equal(p.submits().length,1);
+  }
+});
+
+test("ask: Send and Escape work while paused", () => {
+  const p = load({ ask: true, timeout: 90 });
+  p.chip();
+  p.type("yes", "note");
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{ q1: [], note: "yes" }]);
+  const q = load({ ask: true, timeout: 90 });
+  q.chip();
+  q.key("Escape");
+  assert.equal(q.closes(), 1);
+});
+
+test("ask: the kept answer is filled in again", () => {
+  const p = load({ ask: true, kept: JSON.stringify({ q1: ["b"], note: "kept text" }) });
+  assert.deepEqual([p.$("q1-a").checked, p.$("q1-b").checked], [false, true]);
+  assert.equal(p.$("note").value, "kept text");
+  assert.equal(p.$("send").disabled, false);
+  const q = load({ ask: true });
+  assert.equal(q.$("note").value, "");
+  assert.equal(q.$("send").disabled, true);
+});
+
+test("ask: without a host there is no chip and no deadline", () => {
+  const p = load({ ask: true, host: false, timeout: 3 });
+  assert.equal(p.$("countdown").hidden, true);
+  assert.equal(p.intervals.length, 0);
 });
 
 // ---- the button of a section, the name of the section, the icon ----
@@ -1525,6 +1855,26 @@ const FLOW = "h2:Flow/diagram1";
 const dots = (p) => p.$("svg").children.filter((c) => c.classList.contains("dot"));
 const dot = (d) => ({ cx: Number(d.getAttribute("cx")), cy: Number(d.getAttribute("cy")), r: d.getAttribute("r"), fill: d.getAttribute("fill") });
 const has = (p, id, cls) => p.$(id).classList.contains(cls);
+
+for (const [kind,id,quote] of [["gantt","plan","Plan"],["timeline","1:Week 1","Week 1 Collect feedback Choose scope"]]) {
+  test("schedule block "+kind, () => {
+    const p=load({diagram:true});
+    p.$("dg").setAttribute("data-q",kind+" title Release");
+    p.add(p.$("svg"),"whole");
+    p.clickButton("send");
+    assert.deepEqual(p.submits()[0].notes,[{at:FLOW,quote:kind+" title Release",note:"whole"}]);
+  });
+  test("schedule node "+kind, () => {
+    const p=load({diagram:true});
+    const at=FLOW+"/node:"+id;
+    p.$("a").setAttribute("data-at",at);
+    p.$("a").setAttribute("data-q",quote);
+    p.add(p.$("a-text"),"check");
+    assert.equal(dots(p).length,1);
+    p.clickButton("send");
+    assert.deepEqual(p.submits()[0].notes,[{at,quote,note:"check"}]);
+  });
+}
 
 test("diagram: a click on a node opens the card below the diagram, with the label", () => {
   const p = load({ diagram: true });
@@ -1860,7 +2210,9 @@ test("an unknown stored value is System", () => {
 
 (async () => {
   let failed = 0;
-  for (const [name, fn] of cases) {
+  const selected = cases.filter(([name]) => !process.argv[5] || new RegExp(process.argv[5]).test(name));
+  assert.ok(selected.length, "no matching scenario");
+  for (const [name, fn] of selected) {
     try {
       await fn();
     } catch (e) {
@@ -1868,6 +2220,6 @@ test("an unknown stored value is System", () => {
       console.error(`FAIL ${name}: ${e.message}`);
     }
   }
-  console.error(`${cases.length - failed}/${cases.length} cases passed`);
+  console.error(`${selected.length - failed}/${selected.length} cases passed`);
   process.exit(failed === 0 ? 0 : 1);
 })();

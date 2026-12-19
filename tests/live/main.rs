@@ -14,11 +14,14 @@
 //! the guard.
 //! `Live::spawn` gives `nitpickrs` the pane id of the test session, never the inherited one.
 
+//! The clamshell module checks the lid before each live test.
+mod clamshell;
 mod harness;
 mod review;
 mod review_diagram;
 mod review_notes;
 mod theme;
+mod timer;
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};

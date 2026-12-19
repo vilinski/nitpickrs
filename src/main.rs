@@ -30,7 +30,10 @@ enum Cmd {
     Ask {
         /// The question file
         file: PathBuf,
-        /// Seconds to wait for the answer; then the page closes and the result is `timeout`
+        /// Countdown in seconds. Typing in the answer restarts it.
+        /// Click the time to pause or continue. A round lasts at most the larger
+        /// of this value and 600 seconds, excluding pauses. When time runs out
+        /// with text in progress, you have 30 seconds to reopen the page with your text.
         #[arg(long, default_value_t = 90)]
         timeout: u64,
     },
@@ -38,14 +41,14 @@ enum Cmd {
     Review {
         /// The markdown file
         file: PathBuf,
-        /// Seconds for the whole command. The page sends the notes shortly before the end,
-        /// and the result is `timeout` with the notes so far. The caller must set the limit
-        /// of its own shell call to at least this value (Claude Code: 10 minutes for the
-        /// default)
+        /// Countdown in seconds. Changing a note restarts it.
+        /// Click the time to pause or continue. A round lasts at most the larger
+        /// of this value and 600 seconds, excluding pauses. When time runs out
+        /// with text in progress, you have 30 seconds to reopen the page with your text.
         #[arg(long, default_value_t = 600)]
         timeout: u64,
         /// Seconds without typing, clicking, selecting or scrolling until the page sends
-        /// its notes and closes; the result is `timeout`
+        /// its notes. A draft gives you 30 seconds to reopen the page.
         #[arg(long, default_value_t = 240, value_parser = clap::value_parser!(u64).range(1..))]
         idle: u64,
         /// The JSON output of an earlier `review` run; its notes are shown read-only
@@ -137,26 +140,17 @@ fn run(cmd: Cmd) -> Result<Outcome, Failure> {
             let title = file
                 .file_name()
                 .map_or_else(|| file.to_string_lossy(), |n| n.to_string_lossy());
-            let html = review::render(&title, &doc, &placed, timeout, idle);
-            Ok(flow::review(
-                &mut p,
-                &html,
-                Duration::from_secs(timeout),
-                POLL_INTERVAL,
-            )?)
+            let render =
+                |kept: Option<&str>| review::render(&title, &doc, &placed, timeout, idle, kept);
+            Ok(flow::review(&mut p, render, POLL_INTERVAL)?)
         }
         Cmd::Ask { file, timeout } => {
             let src = read_input(&file)?;
             let q = question::parse(&src)
                 .map_err(|e| Failure::new(format!("nitpickrs: {}: {e}", file.display()), 1))?;
             let mut p = terminal_presenter()?;
-            let html = page::render(&q);
-            Ok(flow::ask(
-                &mut p,
-                &html,
-                Duration::from_secs(timeout),
-                POLL_INTERVAL,
-            )?)
+            let render = |kept: Option<&str>| page::render(&q, timeout, kept);
+            Ok(flow::ask(&mut p, render, POLL_INTERVAL)?)
         }
     }
 }

@@ -77,7 +77,7 @@ fn a_label_change_keeps_the_address_and_marks_the_text_changed() {
     ]);
     let n = note("node:Cache", "Cache");
     assert_eq!(placed(&doc, n.clone()), found("node:Cache", true));
-    let html = nitpickrs::review::render("plan.md", &doc, &place(&doc, vec![n]), 600, 600);
+    let html = nitpickrs::review::render("plan.md", &doc, &place(&doc, vec![n]), 600, 600, None);
     assert!(html.contains("<span class=\"tag\">text changed</span>"));
 }
 
@@ -108,7 +108,7 @@ fn a_note_whose_node_is_gone_has_no_block() {
     let doc = plan(&["API[API server] --> Cache[(Cache)]"]);
     let earlier = place(&doc, vec![note("node:DB", "Database")]);
     assert_eq!(earlier[0].block, None);
-    let html = nitpickrs::review::render("plan.md", &doc, &earlier, 600, 600);
+    let html = nitpickrs::review::render("plan.md", &doc, &earlier, 600, 600, None);
     let orphans = html
         .find("<section id=\"orphans\">")
         .expect("the list of notes without a block");
@@ -141,7 +141,7 @@ fn the_notes_of_nodes_and_edges_go_after_the_diagram() {
             note("node:DB", "Database"),
         ],
     );
-    let html = nitpickrs::review::render("plan.md", &doc, &earlier, 600, 600);
+    let html = nitpickrs::review::render("plan.md", &doc, &earlier, 600, 600, None);
     let svg_end = html.find("</svg></div>").expect("the diagram");
     let first = html
         .find("<aside class=\"earlier\">")
@@ -191,4 +191,73 @@ fn before_source() -> String {
             .collect::<Vec<_>>()
             .join("\n")
     )
+}
+
+#[test]
+fn a_whole_diagram_note_works_for_timeline_and_gantt() {
+    for md in [
+        include_str!("fixtures/diagram_timeline.md"),
+        include_str!("fixtures/diagram_gantt.md"),
+    ] {
+        let doc = render(md);
+        let n = Note {
+            at: "diagram1".into(),
+            quote: Some(doc.blocks[0].text.clone()),
+            note: "Check dates".into(),
+        };
+        assert_eq!(placed(&doc, n), (Some("diagram1".into()), false));
+    }
+}
+#[test]
+fn a_moved_gantt_task_is_found_by_the_quote() {
+    let doc = render(
+        "## Design\nReview the plan.\n\n```mermaid\ngantt\nPlan :2026-12-01, 1d\nReview :2026-12-02, 1d\n```",
+    );
+    assert_eq!(
+        placed(&doc, note("node:gantt_0", "Review")),
+        found("node:gantt_1", false)
+    );
+}
+
+#[test]
+fn slash_in_a_period_does_not_turn_a_node_note_into_a_diagram_note() {
+    let doc = render("## Design\n```mermaid\ntimeline\ntitle 12/19 Launch\nNext : Test\n```");
+    assert_eq!(
+        placed(&doc, note("node:1:12/19", "12/19 Launch")),
+        (None, false)
+    );
+}
+
+#[test]
+fn an_explicit_gantt_like_id_keeps_its_note_on_a_renamed_node() {
+    for doc in [
+        plan(&["gantt_0[Review plan] --> B[Review]"]),
+        render(
+            "## Design\n```mermaid\ngantt\nReview plan :gantt_0, 2026-01-01, 1d\nReview :b, 2026-01-02, 2d\n```",
+        ),
+    ] {
+        assert_eq!(
+            placed(&doc, note("node:gantt_0", "Review")),
+            found("node:gantt_0", false)
+        );
+    }
+}
+
+#[test]
+fn an_automatic_task_matches_the_displayed_quote_of_a_long_label() {
+    let quote = "A".repeat(80);
+    let doc = render(&format!(
+        "## Design\n{quote}.\n\n```mermaid\ngantt\nPlan :2026-01-01, 1d\n{quote} suffix :2026-01-02, 2d\n```"
+    ));
+    assert_eq!(
+        placed(&doc, note("node:gantt_0", &quote)),
+        found("node:gantt_1", false)
+    );
+}
+
+#[test]
+fn a_duplicate_task_id_falls_back_to_code() {
+    let doc =
+        render("```mermaid\ngantt\nPlan :gantt_1, 2026-01-01, 1d\nReview :2026-01-02, 2d\n```");
+    assert_eq!(doc.blocks.len(), 1);
 }

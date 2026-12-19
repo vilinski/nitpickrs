@@ -14,8 +14,8 @@ svg:not([width]){width:13px;height:13px}
 [data-at]{cursor:pointer;border-radius:4px}
 .top-bar,.tl,.tr,#note-count,#countdown,.eh,.et,.ch,.ca,.bg,.bf,#queue li,button{display:flex;align-items:center}
 .top-bar,.eh,.ca,.bf{justify-content:space-between}
-.top-bar,.tag,.em,.hint,.st,button,#queue li,.diagram-lang{font-size:11px;line-height:15px}
-.top-bar,#bar{position:sticky;z-index:20;background:var(--br)}
+.top-bar,#paused,.tag,.em,.hint,.st,button,#queue li,.diagram-lang{font-size:11px;line-height:15px}
+.top-bar,#bar,#paused{position:sticky;z-index:20;background:var(--br)}
 .top-bar{top:0;height:37px;border-bottom:1px solid var(--line);padding:0 14px;gap:14px}
 .tl{gap:6px;min-width:0;font-weight:500}
 .tl svg{color:var(--acc)}
@@ -24,8 +24,10 @@ svg:not([width]){width:13px;height:13px}
 #note-count,#countdown{gap:5px;padding:3px 6px;border-radius:5px}
 #note-count,.block-marker,#card,#queue li{background:var(--sf)}
 #note-count{border:1px solid var(--bd)}
-#countdown{color:var(--mut);font-variant-numeric:tabular-nums}
+#countdown{color:var(--mut);font-variant-numeric:tabular-nums;background:none;border:0;height:auto;font-weight:400}
 #countdown svg{color:var(--dm)}
+#countdown.paused,#countdown.paused svg,#paused{color:var(--acc)}
+#paused{top:37px;padding:4px 14px;border-bottom:1px solid var(--line)}
 #doc{flex:1;padding:40px 36px 48px 48px}
 .block{position:relative;padding:4px 0 4px 16px;margin-bottom:28px;border-radius:4px}
 .block:last-child{margin-bottom:0}

@@ -11,7 +11,7 @@ fn dir() -> PathBuf {
 
 fn page_of(fixture: &str) -> String {
     let src = std::fs::read_to_string(dir().join("fixtures").join(fixture)).unwrap();
-    render(&parse(&src).unwrap())
+    render(&parse(&src).unwrap(), 90, None)
 }
 
 #[test]
@@ -110,7 +110,37 @@ fn page_resizes_panel_to_content() {
     assert!(!html.contains("document.title"));
     assert!(html.contains("getBoundingClientRect().height * zoom"));
     // A zoom change can change the viewport without a body height change.
-    assert!(html.contains("addEventListener(\"resize\", fit)"));
+    assert!(html.contains("on(window, \"resize\", fit)"));
+}
+
+#[test]
+fn page_has_the_time_chip_in_a_header_line() {
+    let html = page_of("ask.md");
+    // A first page has no kept answer.
+    assert!(html.contains("<main data-timeout=\"90\">"));
+    let header = &html[html.find("<header class=\"hl\">").expect("header line")..];
+    let header = &header[..header.find("</header>").expect("end of header")];
+    assert!(header.contains("id=\"countdown\""));
+    assert!(header.contains("id=\"countdown-text\""));
+    // The paused line comes after the header line and before the question.
+    let paused = html
+        .find("<div id=\"paused\" hidden>")
+        .expect("paused line");
+    assert!(html.find("</header>").unwrap() < paused);
+    assert!(paused < html.find("<h1>").unwrap());
+    assert!(html.contains("Paused. Click the time to continue."));
+}
+
+#[test]
+fn page_keeps_the_answer_of_the_last_round_escaped() {
+    let src = std::fs::read_to_string(dir().join("fixtures/ask.md")).unwrap();
+    let kept = r#"{"note":"a \"b\" <c> & 'd'","q1":["redis"]}"#;
+    let html = render(&parse(&src).unwrap(), 90, Some(kept));
+    assert!(html.contains(
+        "data-kept=\"{&quot;note&quot;:&quot;a \\&quot;b\\&quot; &lt;c&gt; &amp; &#39;d&#39;&quot;,\
+         &quot;q1&quot;:[&quot;redis&quot;]}\""
+    ));
+    assert!(!html.contains("<c>"));
 }
 
 #[test]
@@ -178,3 +208,21 @@ fn assets_stay_small() {
         );
     }
 }
+
+#[test]
+fn chip_click_never_adds_or_resets_time() {
+    scenario::run("ask: the chip");
+}
+
+#[test]
+fn pause_stops_the_time_and_shows_the_paused_line() {
+    scenario::run("ask: pause keeps");
+}
+
+#[test]
+fn a_change_restarts_the_time() {
+    scenario::run("ask: typing|ask: a restart");
+}
+
+#[path = "common/scenario.rs"]
+mod scenario;

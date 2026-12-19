@@ -4,6 +4,7 @@ use super::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+mod dialog;
 mod status;
 
 fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {

@@ -82,13 +82,33 @@ nitpickrs review plan.md
 `at` is the address of the block: the heading, then the type and the number of the block below it.
 `quote` is the selected text, when you selected text and not a whole block.
 
+A timeline period uses its position and time label.
+A Gantt task uses its ID.
+Give a task an explicit ID to keep its address when you reorder tasks.
+
+```json
+{"status":"reviewed","notes":[{"at":"diagram1/node:1:Week 1","quote":"Week 1 Collect feedback","note":"Who collects it?"},{"at":"diagram2/node:plan","quote":"Plan","note":"Allow two days."}]}
+```
+
 | Option | Default | Meaning |
 |---|---|---|
-| `--timeout SECS` | 600 | The time for the whole command. The page sends your notes shortly before the end |
+| `--timeout SECS` | 600 | The countdown in seconds. The page sends your notes shortly before it ends |
 | `--idle SECS` | 240 | The page sends your notes and closes after this time without input |
 | `--notes FILE` | | The output of an earlier run. The page shows its notes read-only, and the new output has only new notes |
 
-`nitpickrs ask` has `--timeout SECS` with the default 90.
+`nitpickrs ask` has `--timeout SECS` with a default of 90 seconds.
+
+Click the time to pause all timers.
+Click it again to continue with the same time left.
+Typing in the answer or changing a note restarts the countdown.
+A round lasts at most 600 seconds or the value of `--timeout`, whichever is longer.
+Pauses can last as long as you need and do not count toward this limit.
+A separate shell timeout can still stop the command.
+
+If time runs out while you write, the terminal gives you 30 seconds to reopen the page with your text.
+Choose Yes to start a new round.
+If you choose No or do not respond, the command returns `timeout`.
+The review result includes your notes.
 
 ## Result
 

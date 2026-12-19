@@ -117,9 +117,11 @@ function load({ title = "Q", bodyHeight = 100, reply = () => ({}), manual = fals
     documentElement: new Element("html", doc),
     createElement: (tag) => new Element(tag, doc),
     getElementById: (id) => els[id] || byId(id),
+    // The page has no `data-timeout` here, so it shows no countdown.
+    querySelector: (sel) => (sel === "main" ? new Element("main", doc) : null),
     addEventListener: (type, fn) => { (doc.listeners[type] = doc.listeners[type] || []).push(fn); },
   });
-  const ctx = { window: win, document: doc };
+  const ctx = { window: win, document: doc, performance };
   fakeStorage(ctx, storage);
   vm.createContext(ctx);
   for (const source of sources) { vm.runInContext(source, ctx); }

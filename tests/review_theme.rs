@@ -143,7 +143,7 @@ fn diagrams() -> Vec<String> {
 #[test]
 fn the_review_page_has_the_switch_of_the_theme_before_its_own_colors() {
     let doc = markdown::render("## A\n\npara\n");
-    let html = nitpickrs::review::render("Plan", &doc, &[], 90, 240);
+    let html = nitpickrs::review::render("Plan", &doc, &[], 90, 240, None);
     assert!(html.contains(":root{color-scheme:light dark;"));
     let theme = asset("theme.css");
     let at_theme = html

@@ -47,14 +47,40 @@ pub struct Note {
     pub note: String,
 }
 
+/// A parsed value of a page: the outcome, and the text to keep when the time ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Submit {
+    /// The outcome of this page.
+    pub outcome: Outcome,
+    /// Set only when the time ended while the human had started a text.
+    /// It is JSON for the `data-kept` attribute of the next page.
+    pub kept: Option<String>,
+}
+
+impl Submit {
+    /// An outcome without kept text.
+    #[must_use]
+    pub const fn done(outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            kept: None,
+        }
+    }
+}
+
 /// The value that the review page submits.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Review {
     /// True when the human pressed Send, false when the page sent its notes itself:
-    /// shortly before the deadline, or after the idle time (then the list can be empty).
+    /// at the end of the countdown, after the idle time or at the hard limit.
     done: bool,
     notes: Vec<Note>,
+    /// The index of the note that the human was still writing when the time ended.
+    #[serde(default)]
+    draft: Option<usize>,
+    /// Original text for Cancel after the user resumes an edit.
+    previous: Option<String>,
 }
 
 /// Parses the value string that the review page submits.
@@ -62,27 +88,85 @@ struct Review {
 /// A note whose text is empty or only whitespace is dropped.
 /// A quote that is blank becomes `None`. The addresses are not checked.
 /// `done: true` gives [`Outcome::Reviewed`], `done: false` gives [`Outcome::Timeout`] with the notes.
+/// With `done: false` and a `draft` that points to a note with text, [`Submit::kept`]
+/// holds all notes and the draft index.
 ///
 /// # Errors
 ///
 /// Returns [`AnswerError`] when the value is not JSON of the shape `{"done":true,"notes":[...]}`.
-pub fn parse_review(value: &str) -> Result<Outcome, AnswerError> {
+pub fn parse_review(value: &str) -> Result<Submit, AnswerError> {
     let r: Review = serde_json::from_str(value)?;
+    let draft = r
+        .draft
+        .filter(|&i| !r.done && r.notes.get(i).is_some_and(|n| !n.note.trim().is_empty()));
+    let kept = draft
+        .map(|i| {
+            let mut data = serde_json::json!({ "notes": &r.notes, "draft": i });
+            if let Some(text) = r.previous {
+                data["previous"] = text.into();
+            }
+            serde_json::to_string(&data)
+        })
+        .transpose()?;
     let notes = r
         .notes
         .into_iter()
-        .filter(|n| !n.note.trim().is_empty())
-        .map(|mut n| {
+        .enumerate()
+        .filter(|(_, n)| !n.note.trim().is_empty())
+        .map(|(i, mut n)| {
+            if Some(i) == draft {
+                n.note = n.note.trim().to_owned();
+            }
             if n.quote.as_deref().is_some_and(|q| q.trim().is_empty()) {
                 n.quote = None;
             }
             n
         })
         .collect();
-    Ok(if r.done {
+    let outcome = if r.done {
         Outcome::Reviewed { notes }
     } else {
         Outcome::Timeout { notes }
+    };
+    Ok(Submit { outcome, kept })
+}
+
+/// The value that the ask page submits: an answer, or the end of the time.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AskValue {
+    /// True when the page sent the value at the end of the time.
+    #[serde(default)]
+    timeout: bool,
+    q1: Vec<String>,
+    #[serde(default)]
+    note: Option<String>,
+}
+
+/// Parses the value string that the ask page submits.
+///
+/// An answer gives [`Outcome::Answered`], as [`parse_submitted`] does.
+/// `"timeout":true` gives [`Outcome::Timeout`]. When the note has text,
+/// [`Submit::kept`] holds the selection and the note.
+///
+/// # Errors
+///
+/// Returns [`AnswerError`] when the value is not JSON of the shape
+/// `{"q1":[...],"note":"..."}`, with an optional `"timeout":true`.
+pub fn parse_ask(value: &str) -> Result<Submit, AnswerError> {
+    let v: AskValue = serde_json::from_str(value)?;
+    let note = v.note.filter(|n| !n.trim().is_empty());
+    if !v.timeout {
+        return Ok(Submit::done(Outcome::Answered {
+            a: Answer { q1: v.q1, note },
+        }));
+    }
+    let kept = note
+        .map(|n| serde_json::to_string(&serde_json::json!({ "q1": v.q1, "note": n })))
+        .transpose()?;
+    Ok(Submit {
+        outcome: Outcome::Timeout { notes: Vec::new() },
+        kept,
     })
 }
 
@@ -136,226 +220,4 @@ impl Outcome {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn answer(note: Option<&str>) -> Answer {
-        Answer {
-            q1: vec!["redis".into()],
-            note: note.map(String::from),
-        }
-    }
-
-    fn note(at: &str, quote: Option<&str>, text: &str) -> Note {
-        Note {
-            at: at.into(),
-            quote: quote.map(String::from),
-            note: text.into(),
-        }
-    }
-
-    #[test]
-    fn answered_json_with_note() {
-        let o = Outcome::Answered {
-            a: answer(Some("only prod")),
-        };
-        assert_eq!(
-            o.to_json().unwrap(),
-            r#"{"status":"answered","a":{"q1":["redis"],"note":"only prod"}}"#
-        );
-    }
-
-    #[test]
-    fn answered_json_without_note() {
-        let o = Outcome::Answered { a: answer(None) };
-        assert_eq!(
-            o.to_json().unwrap(),
-            r#"{"status":"answered","a":{"q1":["redis"]}}"#
-        );
-    }
-
-    #[test]
-    fn dismissed_json() {
-        assert_eq!(
-            Outcome::Dismissed.to_json().unwrap(),
-            r#"{"status":"dismissed"}"#
-        );
-    }
-
-    #[test]
-    fn timeout_json() {
-        assert_eq!(
-            Outcome::Timeout { notes: vec![] }.to_json().unwrap(),
-            r#"{"status":"timeout"}"#
-        );
-    }
-
-    #[test]
-    fn reviewed_json_with_and_without_quote() {
-        let o = Outcome::Reviewed {
-            notes: vec![
-                note("h2:Plan/p3", Some("the text"), "why?"),
-                note("h2:Plan/li2", None, "ok?"),
-            ],
-        };
-        assert_eq!(
-            o.to_json().unwrap(),
-            concat!(
-                r#"{"status":"reviewed","notes":["#,
-                r#"{"at":"h2:Plan/p3","quote":"the text","note":"why?"},"#,
-                r#"{"at":"h2:Plan/li2","note":"ok?"}]}"#
-            )
-        );
-    }
-
-    #[test]
-    fn empty_review_writes_empty_notes() {
-        assert_eq!(
-            Outcome::Reviewed { notes: vec![] }.to_json().unwrap(),
-            r#"{"status":"reviewed","notes":[]}"#
-        );
-    }
-
-    #[test]
-    fn timeout_json_with_notes() {
-        let o = Outcome::Timeout {
-            notes: vec![note("h2:Plan/p1", Some("q"), "n"), note("p2", None, "m")],
-        };
-        assert_eq!(
-            o.to_json().unwrap(),
-            concat!(
-                r#"{"status":"timeout","notes":["#,
-                r#"{"at":"h2:Plan/p1","quote":"q","note":"n"},"#,
-                r#"{"at":"p2","note":"m"}]}"#
-            )
-        );
-    }
-
-    #[test]
-    fn parses_note() {
-        let a = parse_submitted(r#"{"q1":["redis","pg"],"note":"x"}"#).unwrap();
-        assert_eq!(a.q1, vec!["redis", "pg"]);
-        assert_eq!(a.note.as_deref(), Some("x"));
-    }
-
-    #[test]
-    fn empty_selection_is_valid() {
-        let a = parse_submitted(r#"{"q1":[],"note":"just a note"}"#).unwrap();
-        assert_eq!(a.q1, [] as [String; 0]);
-    }
-
-    #[test]
-    fn blank_note_dropped() {
-        for v in [
-            r#"{"q1":["a"],"note":""}"#,
-            r#"{"q1":["a"],"note":"  \n\t "}"#,
-        ] {
-            assert_eq!(parse_submitted(v).unwrap().note, None, "{v}");
-        }
-    }
-
-    #[test]
-    fn unknown_field_rejected() {
-        assert!(parse_submitted(r#"{"q1":["a"],"q2":["b"]}"#).is_err());
-    }
-
-    #[test]
-    fn missing_q1_rejected() {
-        assert!(parse_submitted(r#"{"note":"x"}"#).is_err());
-    }
-
-    #[test]
-    fn wrong_types_rejected() {
-        assert!(parse_submitted(r#"{"q1":"redis"}"#).is_err());
-        assert!(parse_submitted(r#"{"q1":["a"],"note":5}"#).is_err());
-        assert!(parse_submitted("not json").is_err());
-    }
-
-    #[test]
-    fn parses_done_review() {
-        let o = parse_review(
-            r#"{"done":true,"notes":[{"at":"h2:A/p1","quote":"q","note":"n"},{"at":"p2","note":"m"}]}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            o,
-            Outcome::Reviewed {
-                notes: vec![note("h2:A/p1", Some("q"), "n"), note("p2", None, "m")]
-            }
-        );
-    }
-
-    #[test]
-    fn parses_review_at_the_deadline() {
-        let o = parse_review(r#"{"done":false,"notes":[{"at":"h2:A/p1","note":"n"}]}"#).unwrap();
-        assert_eq!(
-            o,
-            Outcome::Timeout {
-                notes: vec![note("h2:A/p1", None, "n")]
-            }
-        );
-    }
-
-    #[test]
-    fn parses_empty_review() {
-        assert_eq!(
-            parse_review(r#"{"done":true,"notes":[]}"#).unwrap(),
-            Outcome::Reviewed { notes: vec![] }
-        );
-        assert_eq!(
-            parse_review(r#"{"done":false,"notes":[]}"#).unwrap(),
-            Outcome::Timeout { notes: vec![] }
-        );
-    }
-
-    #[test]
-    fn blank_note_dropped_and_blank_quote_removed() {
-        let o = parse_review(
-            r#"{"done":true,"notes":[
-                {"at":"p1","note":""},
-                {"at":"p2","note":" \n\t "},
-                {"at":"p3","quote":"  ","note":"keep"},
-                {"at":"p4","quote":"","note":"keep too"}]}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            o,
-            Outcome::Reviewed {
-                notes: vec![note("p3", None, "keep"), note("p4", None, "keep too")]
-            }
-        );
-    }
-
-    #[test]
-    fn review_missing_or_unknown_field_rejected() {
-        for v in [
-            r#"{"notes":[]}"#,
-            r#"{"done":true}"#,
-            r#"{"done":true,"notes":[],"extra":1}"#,
-            r#"{"done":true,"notes":[{"at":"p1"}]}"#,
-            r#"{"done":true,"notes":[{"note":"n"}]}"#,
-            r#"{"done":true,"notes":[{"at":"p1","note":"n","x":1}]}"#,
-            r#"{"done":"yes","notes":[]}"#,
-            "not json",
-        ] {
-            assert!(parse_review(v).is_err(), "{v}");
-        }
-    }
-
-    #[test]
-    fn exit_codes() {
-        assert_eq!(Outcome::Answered { a: answer(None) }.exit_code(), 0);
-        assert_eq!(Outcome::Dismissed.exit_code(), 2);
-        assert_eq!(Outcome::Timeout { notes: vec![] }.exit_code(), 4);
-        assert_eq!(Outcome::Reviewed { notes: vec![] }.exit_code(), 0);
-        let notes = vec![note("p1", None, "x")];
-        assert_eq!(
-            Outcome::Reviewed {
-                notes: notes.clone()
-            }
-            .exit_code(),
-            0
-        );
-        assert_eq!(Outcome::Timeout { notes }.exit_code(), 4);
-    }
-}
+mod tests;

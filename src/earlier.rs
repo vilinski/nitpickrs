@@ -58,6 +58,7 @@ pub struct Placed {
 
 /// Finds the block of each note in the new document.
 ///
+/// For automatic Gantt IDs, first try the unique task in that chart with the same displayed quote.
 /// The result has the order of the notes. A note goes to the first match:
 /// 1. the block with the same address that still contains the quote;
 /// 2. the only block of the document that contains the quote;
@@ -104,6 +105,30 @@ fn find(doc: &Document, index: &TextIndex, note: &Note) -> (Option<usize>, bool)
         .into_iter()
         .filter(|&i| !part || doc.blocks.get(i).is_some_and(|b| !is_diagram(&b.at)))
         .collect();
+    // A row inserted above a Gantt task changes its automatic ID.
+    if let Some((diagram, id)) = note.at.rsplit_once("/node:gantt_")
+        && id.parse::<usize>().is_ok()
+        && doc.blocks.iter().any(|b| {
+            b.at == diagram
+                && b.text.split_whitespace().next() == Some("gantt")
+                && !b.text.contains(&format!("gantt_{id}"))
+        })
+    {
+        let mut exact = hits.iter().copied().filter(|&i| {
+            let b = &doc.blocks[i];
+            b.at.rsplit_once("/node:")
+                .is_some_and(|(parent, _)| parent == diagram)
+                && collapse(&b.text)
+                    .chars()
+                    .take(crate::markdown::QUOTE_CHARS)
+                    .collect::<String>()
+                    .trim_end()
+                    == quote
+        });
+        if let (Some(i), None) = (exact.next(), exact.next()) {
+            return (Some(i), false);
+        }
+    }
     if let Some(i) = same_at.filter(|i| hits.contains(i)) {
         return (Some(i), false);
     }

@@ -116,7 +116,9 @@ impl Live {
     /// # Panics
     ///
     /// Panics with a clear text when `agtermctl` is not in `PATH` or agterm does not answer.
+    /// It also panics when the closed lid puts the Mac to sleep.
     pub fn new() -> Self {
+        super::clamshell::stop_when_closed(super::clamshell::read_lid());
         let real = which("agtermctl").unwrap_or_else(|| {
             panic!("the live check needs a running agterm: `agtermctl` is not in PATH")
         });
@@ -388,6 +390,37 @@ impl Live {
             }
             sleep(POLL);
         }
+    }
+
+    /// Waits until the session shows an `ask` dialog and returns its id.
+    ///
+    /// # Panics
+    ///
+    /// Panics when no dialog shows within `limit`.
+    pub fn wait_dialog(&self, session: &str, limit: Duration) -> String {
+        let end = Instant::now() + limit;
+        while Instant::now() < end {
+            let id = self
+                .session(session)
+                .and_then(|s| s["ask"]["id"].as_str().map(String::from));
+            if let Some(id) = id {
+                return id;
+            }
+            sleep(POLL);
+        }
+        panic!(
+            "the session {session} shows no dialog after {} s",
+            limit.as_secs()
+        );
+    }
+
+    /// Cancels a dialog without a button, as a person who does not answer.
+    ///
+    /// # Panics
+    ///
+    /// Panics when agterm refuses the command.
+    pub fn cancel_dialog(&self, id: &str) {
+        ctl(&self.real, &["ask", "cancel", id]).unwrap_or_else(|e| panic!("{e}"));
     }
 
     /// Closes the overlay of a session of this guard, as the close button of the panel does.

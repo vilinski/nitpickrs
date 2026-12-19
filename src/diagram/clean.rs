@@ -117,12 +117,22 @@ struct Open {
 ///
 /// Returns the error of quick-xml when the SVG is not well-formed.
 pub fn clean(svg: &str, marks: &Marks<'_>) -> Result<String, quick_xml::Error> {
+    with_groups(svg, marks, &[])
+}
+
+/// Attach a mark to each schedule group by its source index.
+pub(super) fn with_groups(
+    svg: &str,
+    marks: &Marks<'_>,
+    groups: &[Mark],
+) -> Result<String, quick_xml::Error> {
     let ids = ids(svg)?;
     let mut out = Cleaner {
         out: String::with_capacity(svg.len()),
         prefix: format!("d{}-", marks.number),
         ids,
         marks,
+        groups,
         open: Vec::new(),
         skip: 0,
         tops: Vec::new(),
@@ -163,6 +173,7 @@ struct Cleaner<'a> {
     prefix: String,
     ids: HashSet<String>,
     marks: &'a Marks<'a>,
+    groups: &'a [Mark],
     open: Vec<Open>,
     /// The depth inside an element that is removed with its content.
     skip: usize,
@@ -269,6 +280,14 @@ impl Cleaner<'_> {
             if let Some(value) = self.attribute(&name, key, value, label) {
                 let _ = write!(self.out, " {key}=\"{}\"", escape(&value));
             }
+        }
+        if name == "g"
+            && let Some(mark) = value("data-index")
+                .and_then(|v| v.parse::<usize>().ok())
+                .and_then(|i| self.groups.get(i))
+        {
+            self.out.push_str(" class=\"node\" tabindex=\"0\"");
+            push_mark(&mut self.out, mark);
         }
         if name == "rect" && label_of.is_some() {
             let _ = write!(self.out, " fill=\"{EDGE_LABEL_FILL}\" stroke=\"none\"");

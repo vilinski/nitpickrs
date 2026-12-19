@@ -113,6 +113,9 @@ fn elements(svg: &str) -> Vec<Element> {
 }
 
 fn allowed(name: &str, value: &str, number: usize) -> bool {
+    if name == "tabindex" {
+        return value == "0";
+    }
     if name == "id" {
         return value.starts_with(&format!("d{number}-"));
     }
@@ -148,7 +151,7 @@ fn pages() -> Vec<(String, String)> {
 fn hostile_labels_links_and_init_do_not_reach_the_page() {
     let doc = render(HOSTILE);
     let svgs = svgs(&doc.html);
-    assert_eq!(svgs.len(), 4, "each hostile diagram renders");
+    assert_eq!(svgs.len(), 6, "each hostile diagram renders");
     for svg in &svgs {
         for tag in [
             "<script",
@@ -283,4 +286,21 @@ fn every_element_and_attribute_is_on_the_allow_list() {
         }
     }
     assert!(checked > 100, "only {checked} elements checked");
+}
+
+#[test]
+fn a_hostile_timeline_and_gantt_do_not_reach_the_page() {
+    let html = render(HOSTILE).html;
+    let pictures = svgs(&html);
+    assert_eq!(pictures.len(), 6);
+    for (i, picture) in pictures[4..].iter().enumerate() {
+        assert!(picture.contains("&lt;script&gt;"));
+        assert!(!picture.contains("evil.example"));
+        for e in elements(picture) {
+            assert!(ELEMENTS.contains(&e.name.as_str()));
+            for (name, value) in e.attrs {
+                assert!(allowed(&name, &value, i + 5));
+            }
+        }
+    }
 }

@@ -11,7 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
+mod dialog;
 mod tree;
+
+pub use dialog::ASK_AGAIN_SECS;
 
 /// The names that differ between agterm and ngterm.
 #[derive(Debug, PartialEq, Eq)]
@@ -126,6 +129,9 @@ pub trait Presenter {
     /// Sets the status that [`Presenter::signal_waiting`] remembered.
     /// Best effort, never fails. Does nothing when nothing was remembered.
     fn clear_waiting(&mut self);
+    /// Asks the human in a dialog whether the page opens again with the started text.
+    /// The dialog closes itself after [`ASK_AGAIN_SECS`]. True only for Yes; never fails.
+    fn ask_again(&mut self) -> bool;
 }
 
 /// The output of one finished command.
@@ -334,7 +340,11 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
         let dir = self
             .temp_root
             .join(format!("{DIR_PREFIX}{}-{nanos}", std::process::id()));
-        fs::create_dir_all(&dir)
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+            .create(&dir)
             .map_err(|e| PresentError::Failed(format!("cannot create {}: {e}", dir.display())))?;
         let file = dir.join(PAGE_FILE);
         if let Err(e) = fs::write(&file, html) {
@@ -434,6 +444,10 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
         if let Some(state) = self.restore_status.take() {
             self.set_status(&state);
         }
+    }
+
+    fn ask_again(&mut self) -> bool {
+        self.run_ask_again()
     }
 
     fn close(&mut self, page: &str) {

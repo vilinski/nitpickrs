@@ -1,6 +1,6 @@
 # Diagrams
 
-The 3 diagram types that nitpickrs renders.
+Examples of flowchart, sequence and state diagrams.
 
 ## Design
 

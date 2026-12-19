@@ -48,13 +48,9 @@ later.
 
   One presenter uses a name table for both. Detection tries agterm first, then ngterm.
   The page uses the page object that exists.
-- **Waiting (R-1, changed by R-8):** `nitpickrs ask` does not use `--block`, because a coding
-  agent's shell call ends after about 2 minutes. It opens the page and polls the result until
-  `--timeout`. Then it closes the page and returns `timeout`. A late answer is not possible:
-  the agent asks again. There is no `wait` command (decision of the owner in R-8).
-  The agent must keep `--timeout` below the limit of its own shell call. If that call is stopped
-  first, the overlay stays open and nobody can fetch its answer.
-  `review` ends shortly before its `--timeout` (R-15, see step 4), so there the limit may be equal to `--timeout`.
+- **Waiting:** Both commands poll the terminal for the page result.
+  The page owns the countdown and can pause indefinitely.
+  If the shell stops the command first, the overlay can stay open and the agent loses the answer.
 - **Signal "the agent waits for you" (R-15):** while a page of `ask` or `review` is open, the session has the
   status `blocked`, so the sidebar of the terminal shows that the agent waits for the human.
   - After the overlay opened, nitpickrs reads the current status from `tree --json` and runs
@@ -73,11 +69,8 @@ later.
   - Send: `ask` reads the submitted value first and then closes the overlay with
     `session overlay close`. This order cannot lose the answer. A failed close is ignored:
     the answer and the exit code stay the same.
-  - Timeout (R-8): `ask` closes its own overlay and then reads the result one more time.
-    A valid answer from the last second is returned as `answered`. Everything else is `timeout`:
-    a page that is still open, a failed close, a failed second read, an invalid value, and also
-    `dismissed`, because the terminal reports a page that `ask` closed as dismissed.
-    An unfinished note is lost.
+  - Timeout: The page submits the current input before the program closes the overlay.
+    When the user has unfinished text, the program offers another round.
   - Escape: the page asks the terminal to close its own overlay (`session.overlay.close`).
     The outcome is `dismissed` (exit 2), the same as a click on the close button of the panel.
     Escape also works in the note field, and it discards the note.
@@ -295,16 +288,18 @@ text, open a note card, queue notes, send. Output as above. Re-run after the age
 plan: show notes again on matching blocks.
 
 `nitpickrs review FILE.md [--timeout SECS] [--idle SECS] [--notes FILE]` (R-10, R-15):
-- **Waiting (R-15):** `--timeout` is the time for the whole command, 600 seconds by default (`ask` keeps 90).
-  The agent must set the limit of its own shell call to at least `--timeout`.
-  In Claude Code this is the maximum of 10 minutes, because its default is 2 minutes.
-- **Deadline (R-15):** a closed page cannot send anything, so the page sends its notes itself 10 seconds before
-  the timeout, and nitpickrs closes the page 5 seconds before the timeout.
-  With a timeout below 20 seconds the two points are at half and at three quarters of the time.
-  A started note with text goes with the notes. Without any note the page sends nothing at the deadline.
-  The deadline also counts while the human is active: if the shell of the agent stopped the command, all notes would be lost.
+- **Waiting:** The page owns the countdown.
+  The default is 600 seconds for `review` and 90 for `ask`.
+  A shell timeout can end the command before the page sends the answer.
+- **Deadline:** Typing in the answer or adding, changing or removing a note restarts the countdown.
+  The review page sends its notes 10 seconds before the end, or halfway through a timeout below 20 seconds.
+  Each round ends after at most the larger of `--timeout` and 600 seconds of unpaused time.
+  When the page has text in progress at expiry, the terminal offers another round for 30 seconds.
+  Yes reopens the page with the text and all notes.
+  No or no response returns `timeout` with the review notes.
 - **Idle (R-15):** after `--idle` seconds without activity, 240 by default, the page sends its notes, also an empty list.
-  The result is `timeout` (exit 4), with the notes if there are any.
+  If the user started a draft, the terminal offers to reopen the page after the idle time, too.
+  Otherwise the result is `timeout` (exit 4), with the notes if there are any.
   Activity is typing, a click, a selection or scrolling, and it starts the idle time again. A mouse move alone does not count.
   When the deadline comes first, only the deadline counts. `--idle 0` is a usage error.
   `ask` has no idle detection (decision of the owner; it may follow after more experience).
@@ -336,9 +331,11 @@ plan: show notes again on matching blocks.
   - Where the design and the behavior of the page differ, the behavior wins: "Send without notes" stays possible,
     the note card opens directly at the block, and the queue scrolls from a fixed height.
 - **Top bar (R-16):** it shows the file name, the number of notes and the time left, for example `8:42 left`.
+  - Click the time on either page to pause the countdown, the round limit and the idle timer indefinitely.
+    Click again to resume with the time left.
   - The number of notes is the same number as on the Send button, so a started note counts.
-  - The time left runs to the nearer end: the moment at which the page sends its notes before the timeout, or the end of the idle time.
-    With the default values it starts at 4:00, and each activity sets it back to 4:00 until the timeout is nearer.
+  - The clock shows the shortest time left until the page sends its notes, the idle time ends or the round limit applies.
+    With the default values it starts at 4:00, and each activity sets it back to 4:00 until the timeout or round limit is nearer.
     Without a terminal the page has no deadline and shows no time.
 - **Sections (R-16):** each top-level heading, of any level, starts a section that ends before the next top-level heading.
   Content before the first heading is a section without a name. Sections are not nested and do not change the block addresses.
@@ -379,7 +376,7 @@ plan: show notes again on matching blocks.
 - **Safety:** the page can run terminal commands, so nothing from the file becomes active content.
   Raw HTML shows as text, only `http` and `https` links are links, and an image shows its alt text.
   The terminal asks the human and then opens a link in the browser.
-- **Mermaid:** a `mermaid` block shows as an inline SVG diagram (step 5). When it does not render, it shows as a code block with the address `diagram<n>`.
+- **Mermaid:** a `mermaid` block shows flowcharts, sequence, state, timeline and Gantt diagrams as inline SVG. When it does not render, it shows as a code block with the address `diagram<n>`.
 - **Known limit:** the queue lives only in the page. A reload of the page loses it.
   The theme menu changes the theme without a reload.
 - **Live check (R-11, R-13, R-16, R-19):** the live test covers these points in agterm, and the owner checks none of them by hand:
@@ -410,6 +407,12 @@ Text selection inside the picture and keyboard focus on single nodes are not par
 The renderer puts the shape and the label of each node into `<g class="node" data-at data-q>` (mermaid#06).
 The page script puts the hover and the open-card class on that group, and CSS colors its shapes.
 The diagram block quotes the start of its Mermaid source in `data-q`.
+
+A timeline period uses `node:<position>:<time>`, starting at 1.
+Its quote includes the events.
+A Gantt task uses `node:<id>` with the explicit or automatic task ID.
+The bar and the label share a note.
+Neither chart has edge notes.
 
 The nodes have the color by meaning (diagramcolor#01).
 The cleaner sets the scheme color of each node from its shape, in 1 place for the 3 diagram types:

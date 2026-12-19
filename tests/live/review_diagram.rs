@@ -236,3 +236,28 @@ fn review_diagram_whole_diagram_quotes_the_start_of_the_source() {
         "the earlier note on the whole diagram has a wrong badge: {r}"
     );
 }
+
+#[test]
+#[ignore = "needs a running agterm"]
+fn a_click_on_each_schedule_adds_a_dot_and_sends_the_quote() {
+    let mut live = Live::new();
+    let session = live.new_session();
+    let result = live.run(
+        "review",
+        &session,
+        "live-diagram.md",
+        Some("schedule"),
+        &["--timeout", "30"],
+    );
+    let out = output(&result, 0, "reviewed");
+    let n = notes(&out);
+    assert_eq!(n.len(), 2);
+    assert_note(
+        &n[0],
+        "h2:Schedule/diagram1/node:1:Week 1",
+        "Week 1 Collect feedback Choose scope",
+    );
+    assert_note(&n[1], "h2:Schedule/diagram2/node:gantt_1", "Review");
+    assert_closed(&live, &session);
+    assert_no_session_left(&mut live);
+}

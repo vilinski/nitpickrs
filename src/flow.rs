@@ -1,16 +1,18 @@
-//! The ask and review flow: open a page, poll until the human answers or the time is up.
+//! The ask and review flow: open a page, poll until the human answers or the page sends its value.
 //!
-//! At the timeout the flow closes the overlay, so a forgotten page never blocks the overlay slot.
-//! While the page is open, the session shows the status `blocked`.
+//! The page owns the countdown: it sends a timeout value at the end of the time.
+//! The program has no timer of its own; the agent sets its own shell limit.
+//! When the human had started a text, a dialog asks to open the page again with that text.
+//! While a page is open, the session shows the status `blocked`.
 
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::answer::{AnswerError, Outcome, parse_review, parse_submitted};
+use crate::answer::{AnswerError, Outcome, Submit, parse_ask, parse_review};
 use crate::presenter::{PageState, PresentError, Presenter};
 
-/// Parses the value that a page submits into an outcome.
-type Parse = fn(&str) -> Result<Outcome, AnswerError>;
+/// Parses the value that a page submits.
+type Parse = fn(&str) -> Result<Submit, AnswerError>;
 
 /// Why `ask` or `review` ended without an outcome.
 #[derive(Debug, thiserror::Error)]
@@ -34,121 +36,123 @@ impl FlowError {
     }
 }
 
-/// Opens the page and waits for the answer.
+/// Opens the ask page and waits for the answer.
+///
+/// `render` makes the page. It gets `None` for the first page and the kept answer
+/// for a page that opens again after the end of the time.
 ///
 /// # Errors
 ///
-/// Returns [`FlowError`] when the page cannot be opened or read, or when its answer is invalid.
+/// Returns [`FlowError`] when a page cannot be opened or read, or when its answer is invalid.
 pub fn ask(
     p: &mut impl Presenter,
-    html: &str,
-    timeout: Duration,
+    render: impl Fn(Option<&str>) -> String,
     interval: Duration,
 ) -> Result<Outcome, FlowError> {
-    open_and_wait(p, html, timeout, interval, parse_answered)
+    run(p, &render, interval, parse_ask)
 }
 
 /// Opens the review page and waits for the notes of the human.
 ///
-/// `timeout` is the time for the whole command. The page closes 5 seconds before it
-/// (see [`close_after`]), so the command ends before the shell limit of the caller.
+/// `render` makes the page. It gets `None` for the first page and the kept notes
+/// for a page that opens again after the end of the time.
 ///
 /// # Errors
 ///
-/// Returns [`FlowError`] when the page cannot be opened or read, or when its value is invalid.
+/// Returns [`FlowError`] when a page cannot be opened or read, or when its value is invalid.
 pub fn review(
     p: &mut impl Presenter,
-    html: &str,
-    timeout: Duration,
+    render: impl Fn(Option<&str>) -> String,
     interval: Duration,
 ) -> Result<Outcome, FlowError> {
-    open_and_wait(p, html, close_after(timeout), interval, parse_review)
+    run(p, &render, interval, parse_review)
 }
 
-/// The time after which `review` closes the page: 5 seconds before `timeout`,
-/// or a quarter of `timeout` earlier when that is less.
-fn close_after(timeout: Duration) -> Duration {
-    timeout.saturating_sub(Duration::from_secs(5).min(timeout / 4))
-}
-
-/// Parses the value of an `ask` page.
-fn parse_answered(value: &str) -> Result<Outcome, AnswerError> {
-    parse_submitted(value).map(|a| Outcome::Answered { a })
-}
-
-/// Opens the page and waits for its submitted value, which `parse` turns into an outcome.
+/// Opens the first page, then runs the rounds.
 ///
-/// After the page opened, the session shows the status `blocked`. The earlier status comes back
-/// on every end, also after an error. When the page cannot be opened, no status is touched.
-fn open_and_wait(
+/// After the first page opened, the session shows the status `blocked`. The earlier status
+/// comes back on every end, also after an error. When the first page cannot be opened,
+/// no status is touched.
+fn run(
     p: &mut impl Presenter,
-    html: &str,
-    timeout: Duration,
+    render: &impl Fn(Option<&str>) -> String,
     interval: Duration,
     parse: Parse,
 ) -> Result<Outcome, FlowError> {
-    let page = p.open(html)?;
+    let page = p.open(&render(None))?;
     p.signal_waiting();
-    let result = wait_page(p, &page, timeout, interval, parse);
+    let result = rounds(p, render, page, interval, parse);
     p.clear_waiting();
     result
 }
 
-/// Polls a page at least once, then until `timeout` has passed.
-///
-/// `parse` turns the submitted value into an outcome.
-/// A submitted page is parsed first, then its overlay is closed, then its temp files are removed.
-/// This also happens when the submitted value is invalid, because the human is done.
-/// A dismissed page is already closed, so only its temp files are removed.
-/// When the time is up, the overlay is closed, the page is polled one last time
-/// and the temp files are removed. The result is [`Outcome::Timeout`] without notes,
-/// or the parsed outcome when that last poll shows a valid submitted value.
-///
-/// # Errors
-///
-/// Returns [`FlowError`] when the page cannot be read, or when its answer is invalid.
-fn wait_page(
+/// Waits for each page. When the time ended with a started text and the human
+/// clicks Yes in the dialog, a new page opens with the kept text and the full time.
+fn rounds(
     p: &mut impl Presenter,
-    page: &str,
-    timeout: Duration,
+    render: &impl Fn(Option<&str>) -> String,
+    mut page: String,
     interval: Duration,
     parse: Parse,
 ) -> Result<Outcome, FlowError> {
-    let start = Instant::now();
     loop {
-        match p.poll(page)? {
-            PageState::Submitted(value) => {
-                let outcome = parse(&value);
-                p.close_overlay(page);
-                p.close(page);
-                return Ok(outcome?);
-            }
-            PageState::Dismissed => {
-                p.close(page);
-                return Ok(Outcome::Dismissed);
-            }
-            PageState::Open => {}
+        let submit = wait_page(p, &page, interval, parse)?;
+        match submit.kept {
+            Some(kept) if p.ask_again() => match p.open(&render(Some(&kept))) {
+                Ok(next) => page = next,
+                Err(error) if matches!(&submit.outcome, Outcome::Timeout { notes } if !notes.is_empty()) =>
+                {
+                    eprintln!(
+                        "nitpickrs: cannot reopen review: {error}. Returning the captured notes."
+                    );
+                    return Ok(submit.outcome);
+                }
+                Err(error) => return Err(error.into()),
+            },
+            _ => return Ok(submit.outcome),
         }
-        if start.elapsed() >= timeout {
-            return Ok(time_up(p, page, parse));
-        }
-        sleep(interval);
     }
 }
 
-/// Closes the page at the timeout and reads it one last time.
+/// Polls a page until the human or the page sends a value, or the human closes the page.
 ///
-/// The human may have sent a value just before the close, so a valid value still counts.
-/// Every other result is `Timeout` without notes. This includes `Dismissed`: the terminal
-/// reports a page that we closed ourselves as dismissed, and that is not a decision of the human.
-fn time_up(p: &mut impl Presenter, page: &str, parse: Parse) -> Outcome {
-    p.close_overlay(page);
-    let last = p.poll(page);
-    p.close(page);
-    let empty = || Outcome::Timeout { notes: Vec::new() };
-    match last {
-        Ok(PageState::Submitted(value)) => parse(&value).unwrap_or_else(|_| empty()),
-        _ => empty(),
+/// A submitted page is parsed first, then its overlay is closed, then its temp files are removed.
+/// This also happens when the submitted value is invalid, because the human is done.
+/// A dismissed page is already closed, so only its temp files are removed.
+///
+/// # Errors
+///
+/// Returns [`FlowError`] when the page cannot be read, or when its value is invalid.
+fn wait_page(
+    p: &mut impl Presenter,
+    page: &str,
+    interval: Duration,
+    parse: Parse,
+) -> Result<Submit, FlowError> {
+    loop {
+        let state = p.poll(page).inspect_err(|_| {
+            p.close_overlay(page);
+            p.close(page);
+        })?;
+        match state {
+            PageState::Submitted(value) => {
+                let submit = if value == r#"{"failed":true}"# {
+                    Err(FlowError::Present(PresentError::Failed(
+                        "terminal rejected the page answer three times".into(),
+                    )))
+                } else {
+                    parse(&value).map_err(FlowError::Answer)
+                };
+                p.close_overlay(page);
+                p.close(page);
+                return submit;
+            }
+            PageState::Dismissed => {
+                p.close(page);
+                return Ok(Submit::done(Outcome::Dismissed));
+            }
+            PageState::Open => sleep(interval),
+        }
     }
 }
 

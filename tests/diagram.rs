@@ -364,62 +364,103 @@ fn a_mermaid_block_before_the_first_heading_is_diagram1() {
     assert_eq!(&ats(&doc)[..2], ["diagram1", "diagram1/node:A"]);
 }
 
-/// The child process of the no-file test: renders all diagram fixtures.
-#[test]
-fn child_renders_without_files() {
-    if std::env::var_os(CHILD_VAR).is_none() {
-        return;
-    }
-    let mut sources = vec![FIXTURE.to_owned()];
-    for kind in ["flowchart", "sequence", "state"] {
-        for file in [format!("{kind}.mmd"), format!("{kind}.edited.mmd")] {
-            sources.push(format!("# {file}\n\n```mermaid\n{}```\n", spike(&file)));
-        }
-    }
-    for source in sources {
-        let doc = render(&source);
-        assert!(doc.html.contains("<svg width="));
-    }
-    println!("{CHILD_DONE}");
-}
+#[path = "diagram/files.rs"]
+mod files;
 
-fn files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).expect("a readable folder") {
-        let path = entry.expect("an entry").path();
-        if path.is_dir() {
-            files(&path, out);
-        }
-        out.push(path);
-    }
-}
+const TIMELINE: &str = include_str!("fixtures/diagram_timeline.md");
+const GANTT: &str = include_str!("fixtures/diagram_gantt.md");
 
 #[test]
-fn a_render_writes_no_file() {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("diagram-no-files-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let dirs = [root.join("home"), root.join("cache"), root.join("cwd")];
-    for dir in &dirs {
-        std::fs::create_dir_all(dir).expect("a temporary folder");
+fn timeline_and_gantt_render_to_an_svg() {
+    for md in [TIMELINE, GANTT] {
+        let html = render(md).html;
+        assert_eq!(svgs(&html).len(), 1);
+        assert!(html.contains(r#"class="node" tabindex="0" data-at="#));
     }
-    let out = Command::new(std::env::current_exe().expect("the test binary"))
-        .args(["--exact", "child_renders_without_files", "--nocapture"])
-        .env("HOME", &dirs[0])
-        .env("XDG_CACHE_HOME", &dirs[1])
-        .env(CHILD_VAR, "1")
-        .current_dir(&dirs[2])
-        .output()
-        .expect("the child starts");
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success() && stdout.contains(CHILD_DONE),
-        "the child failed:\n{stdout}\n{}",
-        String::from_utf8_lossy(&out.stderr)
+}
+#[test]
+fn timeline_and_gantt_have_only_theme_variables_as_colors() {
+    for md in [TIMELINE, GANTT] {
+        for name in ["fill", "stroke"] {
+            for v in values(&render(md).html, name) {
+                assert!(v.starts_with("var(--dg-"), "{v}");
+            }
+        }
+    }
+}
+#[test]
+fn each_gantt_task_has_the_address_of_its_id() {
+    let doc = render(GANTT);
+    for (id, q) in [
+        ("plan", "Plan"),
+        ("gantt_1", "Review"),
+        ("code", "Implementation"),
+        ("gantt_3", "Ship"),
+    ] {
+        assert_eq!(text(&doc, &format!("diagram1/node:{id}")), q);
+    }
+}
+#[test]
+fn each_timeline_period_has_its_own_address() {
+    let doc = render(TIMELINE);
+    assert_eq!(
+        text(&doc, "diagram1/node:1:Week 1"),
+        "Week 1 Collect feedback Choose scope"
     );
-    let mut found = Vec::new();
-    for dir in &dirs {
-        files(dir, &mut found);
+    for n in 1..=6 {
+        assert!(text(&doc, &format!("diagram1/node:{n}:Week {n}")).starts_with("Week "));
     }
-    let _ = std::fs::remove_dir_all(&root);
-    assert!(found.is_empty(), "the render wrote {found:?}");
+}
+#[test]
+fn gantt_marks_sit_on_the_right_element() {
+    let doc = render(&GANTT.replace("2026-12-01", "2026-12-12"));
+    for (id, label) in [("gantt_1", "Review"), ("code", "Implementation")] {
+        let group = doc
+            .html
+            .split_once(&format!(
+                "data-at=\"diagram1/node:{id}\" data-q=\"{label}\""
+            ))
+            .unwrap()
+            .1
+            .split("</g>")
+            .next()
+            .unwrap();
+        assert!(group.contains("<rect") && group.contains(&format!(">{label}</text>")));
+    }
+}
+#[test]
+fn timeline_and_gantt_have_no_edge_items() {
+    for md in [TIMELINE, GANTT] {
+        let d = render(md);
+        assert!(!d.html.contains("/edge:") && ats(&d).iter().all(|a| !a.contains("/edge:")));
+    }
+}
+#[test]
+fn timeline_and_gantt_labels_stay_inside_the_picture() {
+    for md in [TIMELINE, GANTT] {
+        let d = render(md);
+        let view = values(&d.html, "viewBox")[0]
+            .split_whitespace()
+            .map(|n| n.parse::<usize>().unwrap())
+            .collect::<Vec<_>>();
+        for label in d.html.split("<text ").skip(1) {
+            let (attrs, rest) = label.split_once('>').unwrap();
+            let x = values(&format!(" {attrs}"), "x")[0]
+                .parse::<usize>()
+                .unwrap();
+            let y = values(attrs, "y")[0].parse::<usize>().unwrap();
+            assert!(x + rest.split('<').next().unwrap().len() * 8 <= view[2] && y + 4 <= view[3]);
+        }
+    }
+}
+#[test]
+fn a_class_a_pie_and_a_broken_timeline_or_gantt_are_numbered_code_blocks() {
+    let mut md = String::new();
+    for kind in ["classDiagram", "pie", "timeline", "gantt"] {
+        use std::fmt::Write as _;
+        write!(md, "```mermaid\n{kind}\n```\n").unwrap();
+    }
+    let doc = render(&md);
+    assert_eq!(ats(&doc), ["diagram1", "diagram2", "diagram3", "diagram4"]);
+    assert_eq!(doc.html.matches("<pre").count(), 4);
 }

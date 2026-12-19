@@ -309,27 +309,36 @@ fn review_ends_after_the_idle_time_with_and_without_notes() {
 
 /// Typing keeps the page open past the idle time, and the idle time starts again at the last
 /// typing. The scenario writes 8 times with 1 s between the writes, longer than `--idle` 4 in
-/// all, and then stops with an open card. The deadline rule would send only after 50 s and the
-/// run limit is 40 s, so an end in time proves the idle rule. The test session is in the
+/// all, and then stops with an open card. The deadline rule would send only after 50 s, so an
+/// end within 30 s proves the idle rule. The open card is a started text: the program closes the
+/// page and asks in a real dialog to open it again. The test cancels the dialog, as a person
+/// who does not answer, and the run ends with the timeout. The test session is in the
 /// background, so this also covers the hidden page.
 #[test]
 #[ignore = "needs a running agterm"]
 fn review_stays_open_while_typing_and_ends_after_the_idle_time() {
     let mut live = Live::new();
     let session = live.new_session();
-    let a = live.run(
+    let run = live.spawn(
         "review",
         &session,
         SHORT,
         Some("typing"),
         &["--idle", "4", "--timeout", "60"],
     );
+    let dialog = live.wait_dialog(&session, Duration::from_secs(30));
     // The wall clock, to compare with the `Date.now()` of the last write in the page.
     let end_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("the clock is before 1970")
         .as_secs_f64()
         * 1000.0;
+    assert!(
+        !live.has_overlay(&session),
+        "the page is still open under the dialog"
+    );
+    live.cancel_dialog(&dialog);
+    let a = live.wait(run, Duration::from_secs(10));
     let out = output(&a, 4, "timeout");
     let n = notes(&out);
     assert_eq!(n.len(), 1, "wrong notes: {}", a.stdout);

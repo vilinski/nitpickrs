@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use crate::answer::Note;
 use crate::earlier::Placed;
 use crate::markdown::Document;
-use crate::page::{document, escape};
+use crate::page::{PAUSED, TIME, TIME_ICONS, document, escape};
 
 const CSS: &str = include_str!("../assets/review.css");
 const JS: &str = include_str!("../assets/review.js");
@@ -26,9 +26,6 @@ const ICONS: &str = concat!(
     "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
     "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z\"/>",
     "<polyline points=\"14 2 14 8 20 8\"/><polyline points=\"9 15 11 17 15 13\"/></symbol>",
-    "<symbol id=\"i-clock\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
-    "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
-    "<circle cx=\"12\" cy=\"12\" r=\"9\"/><polyline points=\"12 7 12 12 15 14\"/></symbol>",
     "<symbol id=\"i-quote\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
     "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
     "<path d=\"M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2-1 3-3 4\"/>",
@@ -117,9 +114,11 @@ fn body(doc: &Document, earlier: &[Placed]) -> String {
 /// Renders the page of one review run.
 ///
 /// `earlier` holds the notes of an earlier run, placed in `doc` (see [`crate::earlier::place`]).
-/// `timeout_secs` goes to the page as `data-timeout`: the page sends its notes itself 10 seconds
-/// before the deadline. `idle_secs` goes to the page as `data-idle`: after that time without
-/// activity the page sends its notes, also an empty list.
+/// `timeout_secs` goes to the page as `data-timeout`: the page reserves up to 10 seconds for submission and starts
+/// again after each change. A click on the time pauses the count. `idle_secs` goes to the page as
+/// `data-idle`: after that time without activity the page sends its notes, also an empty list.
+/// `kept` is the JSON of the notes of the last round (`{"notes":[...],"draft":i}`). The page
+/// opens the note at `draft`. For an edit, `previous` holds the text to restore on Cancel.
 #[must_use]
 pub fn render(
     title: &str,
@@ -127,21 +126,28 @@ pub fn render(
     earlier: &[Placed],
     timeout_secs: u64,
     idle_secs: u64,
+    kept: Option<&str>,
 ) -> String {
     let mut main =
-        format!("<main id=\"review\" data-timeout=\"{timeout_secs}\" data-idle=\"{idle_secs}\">\n");
+        format!("<main id=\"review\" data-timeout=\"{timeout_secs}\" data-idle=\"{idle_secs}\"");
+    if let Some(k) = kept {
+        let _ = write!(main, " data-kept=\"{}\"", escape(k));
+    }
+    main.push_str(">\n");
     main.push_str(ICONS);
+    main.push_str(TIME_ICONS);
     let _ = writeln!(
         main,
         concat!(
             "<header class=\"top-bar\"><span class=\"tl\">",
             "<svg aria-hidden=\"true\"><use href=\"#i-file\"/></svg>",
             "<span class=\"tt\">{}</span></span><span class=\"tr\">",
-            "<span id=\"note-count\">0 notes</span>",
-            "<span id=\"countdown\" hidden><svg aria-hidden=\"true\"><use href=\"#i-clock\"/></svg>",
-            "<span id=\"countdown-text\"></span></span><span id=\"theme\"></span></span></header>"
+            "<span id=\"note-count\">0 notes</span>{}",
+            "<span id=\"theme\"></span></span></header>\n{}"
         ),
-        escape(title)
+        escape(title),
+        TIME,
+        PAUSED.trim_end()
     );
     orphans(&mut main, doc, earlier);
     let _ = writeln!(main, "<div id=\"doc\">{}</div>", body(doc, earlier));

@@ -1,6 +1,6 @@
 //! The render of a Mermaid block to a cleaned inline SVG.
 //!
-//! nitpickrs renders 3 diagram types: flowchart, sequence and state.
+//! nitpickrs renders flowchart, sequence, state, timeline and Gantt diagrams.
 //! Each node and edge gets an address below the address of the diagram block (see [`address`]).
 //! The cleaner keeps only safe SVG and writes the addresses into it (see [`clean`]).
 //! The look comes from the design, not from the source (see [`theme`]).
@@ -10,6 +10,7 @@ pub mod address;
 pub mod clean;
 pub mod colors;
 pub mod repair;
+mod schedule;
 pub mod shape;
 pub mod theme;
 
@@ -71,42 +72,31 @@ pub enum DiagramError {
 /// Returns a [`DiagramError`] for a syntax error, a diagram type that nitpickrs does not
 /// render, a panic of the renderer, or an SVG that is not well-formed.
 pub fn render(source: &str, block: &str, number: usize) -> Result<Rendered, DiagramError> {
-    let (graph, layout, svg, authors) =
-        catch_unwind(AssertUnwindSafe(|| draw(source))).map_err(|_| DiagramError::Panic)??;
-    let labels = labels(&graph, &layout);
-    let (mut items, nodes) = nodes(&graph, &layout, &labels, &authors, block);
-    let edges = edges(&layout, &labels, block);
-    let marks: Vec<Mark> = edges.iter().map(mark).collect();
-    let svg = clean::clean(
-        &svg,
-        &Marks {
-            number,
-            edges: &marks,
-            nodes: &nodes,
-        },
-    )?;
-    items.extend(edges);
-    Ok(Rendered { svg, items })
+    catch_unwind(AssertUnwindSafe(|| draw(source, block, number)))
+        .map_err(|_| DiagramError::Panic)?
 }
-
-/// What [`draw`] returns: the graph, the layout, the SVG of the renderer and the checked
-/// author colors of each node id.
-type Drawn = (Graph, Layout, String, HashMap<String, Author>);
 
 /// Parses, lays out and draws the source with the fixed theme.
 ///
 /// The renderer gets no style of the source. Only the checked author colors of the nodes
 /// stay, and the cleaner writes them into the SVG (see [`colors`]).
-fn draw(source: &str) -> Result<Drawn, DiagramError> {
+fn draw(source: &str, block: &str, number: usize) -> Result<Rendered, DiagramError> {
     let parsed = parse_mermaid(source).map_err(|e| DiagramError::Parse(e.to_string()))?;
     let mut graph = parsed.graph;
     if !matches!(
         graph.kind,
-        DiagramKind::Flowchart | DiagramKind::Sequence | DiagramKind::State
+        DiagramKind::Flowchart
+            | DiagramKind::Sequence
+            | DiagramKind::State
+            | DiagramKind::Timeline
+            | DiagramKind::Gantt
     ) {
         return Err(DiagramError::Kind(format!("{:?}", graph.kind)));
     }
-    let authors = if graph.kind == DiagramKind::Sequence {
+    let authors = if matches!(
+        graph.kind,
+        DiagramKind::Sequence | DiagramKind::Timeline | DiagramKind::Gantt
+    ) {
         HashMap::new()
     } else {
         colors::authors(source, &graph.node_classes)
@@ -128,12 +118,28 @@ fn draw(source: &str) -> Result<Drawn, DiagramError> {
             }
         }
     }
+    if matches!(graph.kind, DiagramKind::Timeline | DiagramKind::Gantt) {
+        return schedule::render(graph, block, number);
+    }
     let theme = theme::theme(graph.kind);
     let config = theme::layout();
     let mut layout = compute_layout(&graph, &theme, &config);
     repair::repair(graph.direction, &mut layout);
     let svg = theme::frame(render_svg(&layout, &theme, &config), &layout, &config);
-    Ok((graph, layout, svg, authors))
+    let labels = labels(&graph, &layout);
+    let (mut items, nodes) = nodes(&graph, &layout, &labels, &authors, block);
+    let edges = edges(&layout, &labels, block);
+    let marks: Vec<Mark> = edges.iter().map(mark).collect();
+    let svg = clean::clean(
+        &svg,
+        &Marks {
+            number,
+            edges: &marks,
+            nodes: &nodes,
+        },
+    )?;
+    items.extend(edges);
+    Ok(Rendered { svg, items })
 }
 
 /// The label of each node id: the lines of the layout, or the label of the source.

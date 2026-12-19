@@ -34,6 +34,45 @@
   }
 
   async function run() {
+    const chip=document.getElementById("countdown");
+    const note=document.getElementById("note");
+    if (MODE === "pause") {
+      chip.click();
+      await npLive.sleep(5000);
+      if (!chip.textContent.endsWith(" paused")) throw Error("missing pause");
+      chip.click();
+      return;
+    }
+    if (MODE === "again") {
+      note.value="Keep my answer";
+      note.dispatchEvent(new Event("input",{bubbles:true}));
+      return;
+    }
+    if (MODE.startsWith("picture:")) {
+      const [,state,theme]=MODE.split(":");
+      document.documentElement.setAttribute("data-theme",theme);
+      await npLive.sleep(2300);
+      if (state==="pause") chip.click();
+      else {
+        note.value="Looks good.";
+        note.dispatchEvent(new Event("input",{bubbles:true}));
+        note.focus();
+      }
+      await npLive.sleep(600);
+      const root=document.documentElement.cloneNode(true);
+      root.querySelectorAll("script").forEach(s=>s.remove());
+      root.querySelector("textarea").textContent=note.value;
+      const w=document.body.offsetWidth,h=document.body.offsetHeight;
+      const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><foreignObject width="100%" height="100%">'+new XMLSerializer().serializeToString(root)+'</foreignObject></svg>';
+      const img=new Image();
+      img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
+      await img.decode();
+      const canvas=document.createElement("canvas");
+      canvas.width=w*2; canvas.height=h*2;
+      canvas.getContext("2d").drawImage(img,0,0,w*2,h*2);
+      sendWithNote(canvas.toDataURL());
+      return;
+    }
     if (MODE === "escape") {
       // Wait for the page to be loaded, so that Escape reaches a finished page.
       await waitForFit();
