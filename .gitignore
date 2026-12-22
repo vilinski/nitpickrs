@@ -1,6 +1,0 @@
-/target
-
-# Local state of the tools that write and review the code
-.hansolo/
-.revmux/
-.revrs/
