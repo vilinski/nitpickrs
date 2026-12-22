@@ -1,1 +1,0 @@
-{"status":"reviewed","notes":[{"at":"h2:Flow/diagram1/node:Draft","quote":"Write plan","note":"who writes it?"},{"at":"h2:Flow/diagram1/node:Fix","quote":"Fix the plan","note":"fix what?"},{"at":"h2:Flow/diagram1/edge:Fix->Review","quote":"Fix plan -> Review plan","note":"how often?"},{"at":"h2:Flow/diagram1","quote":"flowchart TD","note":"a note on the whole diagram"}]}
