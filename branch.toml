@@ -5,4 +5,12 @@ created = "2026-12-22T08:43:14Z"
 base = "76eb6537b8966593c155de41c53de5cd115c78a7"
 status = "open"
 head = "76eb6537b8966593c155de41c53de5cd115c78a7"
+ready_head = "a9da4425965bcbf06e8e19fb6c2ca5338d490a78"
 external_id = "bbplugin#01"
+
+[[revisions]]
+n = 1
+head = "a9da4425965bcbf06e8e19fb6c2ca5338d490a78"
+base = "76eb6537b8966593c155de41c53de5cd115c78a7"
+time = "2026-12-22T08:53:43Z"
+desc = "ad827899bb62c804"
