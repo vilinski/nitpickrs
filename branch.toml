@@ -1,0 +1,8 @@
+format = 1
+name = "cm/bbplugin-01"
+author = "CM"
+created = "2026-12-22T08:43:14Z"
+base = "76eb6537b8966593c155de41c53de5cd115c78a7"
+status = "open"
+head = "76eb6537b8966593c155de41c53de5cd115c78a7"
+external_id = "bbplugin#01"
