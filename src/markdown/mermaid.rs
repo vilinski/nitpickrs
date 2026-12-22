@@ -20,10 +20,28 @@ pub(super) struct Mermaid {
     source: Option<String>,
     /// The number of Mermaid blocks so far. The ids of the SVG get it as their prefix.
     count: usize,
+    /// The nodes and edges get no address, because the page has no notes.
+    without_notes: bool,
+}
+
+impl Mermaid {
+    /// The state for a page without notes. `count` is the number of Mermaid blocks before.
+    pub(super) fn without_notes(count: usize) -> Self {
+        Self {
+            source: None,
+            count,
+            without_notes: true,
+        }
+    }
+
+    /// The number of Mermaid blocks so far.
+    pub(super) const fn count(&self) -> usize {
+        self.count
+    }
 }
 
 /// Tells if the info string of a fenced code block names Mermaid.
-pub(super) fn is_mermaid(info: &str) -> bool {
+pub(crate) fn is_mermaid(info: &str) -> bool {
     info.split_whitespace().next() == Some("mermaid")
 }
 
@@ -50,7 +68,12 @@ impl Renderer {
         let source = self.mermaid.source.take().unwrap_or_default();
         self.mermaid.count += 1;
         let at = self.next_at("diagram");
-        if let Ok(rendered) = diagram::render(&source, &at, self.mermaid.count) {
+        let rendered = if self.mermaid.without_notes {
+            diagram::render_plain(&source, self.mermaid.count)
+        } else {
+            diagram::render(&source, &at, self.mermaid.count)
+        };
+        if let Ok(rendered) = rendered {
             self.new_block(at, "div", Some("code-block diagram-block"));
             // The source is the text of the block, as for a code block, so that a note on the
             // whole diagram quotes its start. The page does not show it.

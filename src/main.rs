@@ -30,7 +30,8 @@ enum Cmd {
     Ask {
         /// The question file
         file: PathBuf,
-        /// Countdown in seconds. Typing in the answer restarts it.
+        /// Countdown in seconds. Typing in the answer restarts it. On a page with
+        /// several questions, selecting an option restarts it too.
         /// Click the time to pause or continue. A round lasts at most the larger
         /// of this value and 600 seconds, excluding pauses. When time runs out
         /// with text in progress, you have 30 seconds to reopen the page with your text.
@@ -168,13 +169,15 @@ fn run(cmd: Cmd) -> Result<Outcome, Failure> {
             http,
         } => {
             let src = read_input(&file)?;
-            let q = question::parse(&src)
+            let dir = file.parent().unwrap_or(Path::new(""));
+            let questions = question::parse_in(&src, dir)
                 .map_err(|e| Failure::new(format!("nitpickrs: {}: {e}", file.display()), 1))?;
-            let render = |kept: Option<&str>| page::render(&q, timeout, kept);
+            let count = questions.len();
+            let render = |kept: Option<&str>| page::render(&questions, timeout, kept);
             Ok(if http {
-                flow::ask(&mut HttpPresenter::new(), render, POLL_INTERVAL)
+                flow::ask(&mut HttpPresenter::new(), render, count, POLL_INTERVAL)
             } else {
-                flow::ask(&mut terminal_presenter()?, render, POLL_INTERVAL)
+                flow::ask(&mut terminal_presenter()?, render, count, POLL_INTERVAL)
             }?)
         }
     }

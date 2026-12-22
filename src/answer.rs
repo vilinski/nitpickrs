@@ -1,38 +1,45 @@
 //! The answer of the human and its mapping to the output JSON of `ask` and `review`.
 
-use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+use serde::de::Error as _;
+use serde::ser::SerializeMap as _;
+use serde::{Deserialize, Serialize, Serializer};
 
 /// The answer that the page submits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+///
+/// It serializes to `{"q1":[...],"q2":[...],"note":"..."}`: one key for each question.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
-    /// The ids of the selected options, in page order. Empty when only a note was sent.
-    pub q1: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
+    /// For each question in file order the ids of its selected options, in page order.
+    /// A list is empty when the human selected nothing there.
+    pub selected: Vec<Vec<String>>,
     /// The free note of the human.
     pub note: Option<String>,
+}
+
+impl Serialize for Answer {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        for (n, ids) in (1..).zip(&self.selected) {
+            map.serialize_entry(&key(n), ids)?;
+        }
+        if let Some(note) = &self.note {
+            map.serialize_entry("note", note)?;
+        }
+        map.end()
+    }
+}
+
+/// The key of the question with the number `n`, counted from 1.
+fn key(n: usize) -> String {
+    format!("q{n}")
 }
 
 /// The submitted value is not a valid answer.
 #[derive(Debug, thiserror::Error)]
 #[error("invalid answer value: {0}")]
 pub struct AnswerError(#[from] serde_json::Error);
-
-/// Parses the value string that the page submits.
-///
-/// A note that is empty or only whitespace becomes `None`.
-/// The ids are not checked against the options.
-///
-/// # Errors
-///
-/// Returns [`AnswerError`] when the value is not JSON of the shape `{"q1":[...],"note":"..."}`.
-pub fn parse_submitted(value: &str) -> Result<Answer, AnswerError> {
-    let mut a: Answer = serde_json::from_str(value)?;
-    if a.note.as_deref().is_some_and(|n| n.trim().is_empty()) {
-        a.note = None;
-    }
-    Ok(a)
-}
 
 /// One remark of the human about a place in the reviewed file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,36 +140,53 @@ pub fn parse_review(value: &str) -> Result<Submit, AnswerError> {
 
 /// The value that the ask page submits: an answer, or the end of the time.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct AskValue {
     /// True when the page sent the value at the end of the time.
     #[serde(default)]
     timeout: bool,
-    q1: Vec<String>,
     #[serde(default)]
     note: Option<String>,
+    /// All other fields: the selected ids of `q1`, `q2` and so on.
+    #[serde(flatten)]
+    selected: BTreeMap<String, Vec<String>>,
 }
 
-/// Parses the value string that the ask page submits.
+/// Parses the value string that the page of an `ask` file with `questions` questions submits.
 ///
-/// An answer gives [`Outcome::Answered`], as [`parse_submitted`] does.
+/// An answer gives [`Outcome::Answered`]. A note that is empty or only whitespace becomes
+/// `None`. The ids are not checked against the options.
 /// `"timeout":true` gives [`Outcome::Timeout`]. When the note has text,
-/// [`Submit::kept`] holds the selection and the note.
+/// [`Submit::kept`] holds the selections and the note.
 ///
 /// # Errors
 ///
 /// Returns [`AnswerError`] when the value is not JSON of the shape
-/// `{"q1":[...],"note":"..."}`, with an optional `"timeout":true`.
-pub fn parse_ask(value: &str) -> Result<Submit, AnswerError> {
-    let v: AskValue = serde_json::from_str(value)?;
-    let note = v.note.filter(|n| !n.trim().is_empty());
-    if !v.timeout {
-        return Ok(Submit::done(Outcome::Answered {
-            a: Answer { q1: v.q1, note },
-        }));
+/// `{"q1":[...],"q2":[...],"note":"..."}` with a list for each question and no other field.
+/// `"timeout":true` is optional.
+pub fn parse_ask(value: &str, questions: usize) -> Result<Submit, AnswerError> {
+    let mut v: AskValue = serde_json::from_str(value)?;
+    let selected = (1..=questions)
+        .map(|n| {
+            let key = key(n);
+            v.selected
+                .remove(&key)
+                .ok_or_else(|| serde_json::Error::custom(format!("missing field `{key}`")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(field) = v.selected.keys().next() {
+        return Err(serde_json::Error::custom(format!("unknown field `{field}`")).into());
     }
-    let kept = note
-        .map(|n| serde_json::to_string(&serde_json::json!({ "q1": v.q1, "note": n })))
+    let answer = Answer {
+        selected,
+        note: v.note.filter(|n| !n.trim().is_empty()),
+    };
+    if !v.timeout {
+        return Ok(Submit::done(Outcome::Answered { a: answer }));
+    }
+    let kept = answer
+        .note
+        .is_some()
+        .then(|| serde_json::to_value(&answer).and_then(|a| serde_json::to_string(&a)))
         .transpose()?;
     Ok(Submit {
         outcome: Outcome::Timeout { notes: Vec::new() },

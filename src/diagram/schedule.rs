@@ -224,6 +224,7 @@ fn order(layout: &mut GanttLayout) -> Result<(), DiagramError> {
 pub(super) fn render(
     mut graph: Graph,
     block: &str,
+    notes: bool,
     number: usize,
 ) -> Result<Rendered, DiagramError> {
     let mut chart = Chart::default();
@@ -270,6 +271,7 @@ pub(super) fn render(
         &raw,
         &clean::Marks {
             number,
+            notes,
             edges: &[],
             nodes: &[],
         },

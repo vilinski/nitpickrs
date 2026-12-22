@@ -13,6 +13,7 @@
 //! - Each top-level heading starts a flat `<section class="block">` that holds its content.
 //!   A table is in a `<div class="table-wrap">`, and each line of a code block is a `<span class="code-line">`.
 //! - A fenced `mermaid` block is a diagram block with an inline SVG (see [`crate::diagram`]).
+//! - [`render_plain`] is the mode for the context of `ask`: the same HTML without the notes.
 //! - A table cell has the class `left`, `center` or `right` when the alignment row sets one.
 //!
 //! Every block element has `data-at` (the address), `data-q` (the first [`QUOTE_CHARS`]
@@ -25,11 +26,21 @@ use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Par
 use crate::page::escape;
 
 mod code;
+pub(crate) mod fence;
+mod list;
 mod mermaid;
 mod output;
 mod section;
+mod table;
+pub(crate) use mermaid::is_mermaid;
 use output::Op;
 pub(crate) use output::collapse;
+
+/// The markdown extensions of a context of `ask`. A line `---` starts the next question there,
+/// so a context has no metadata block.
+const PLAIN_OPTIONS: Options = Options::ENABLE_TABLES
+    .union(Options::ENABLE_STRIKETHROUGH)
+    .union(Options::ENABLE_TASKLISTS);
 
 /// The number of characters of a block text that go into `data-q`.
 pub const QUOTE_CHARS: usize = 80;
@@ -102,16 +113,30 @@ struct Renderer {
 /// Renders markdown to safe HTML and lists its blocks.
 #[must_use]
 pub fn render(src: &str) -> Document {
-    let options = Options::ENABLE_TABLES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let options = PLAIN_OPTIONS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     let mut r = Renderer::default();
-    for event in Parser::new_ext(src, options) {
-        r.event(event);
-    }
-    r.end_section();
-    output::build(r.ops, &r.blocks)
+    r.document(src, options);
+    output::build(r.ops, &r.blocks, true)
+}
+
+/// Renders a context of `ask`: the same HTML without note buttons, addresses and `tabindex`.
+///
+/// `diagrams` counts the Mermaid blocks of the page, so that no id occurs twice on it.
+#[must_use]
+pub fn render_plain(src: &str, diagrams: &mut usize) -> String {
+    let mut r = Renderer::without_notes(*diagrams);
+    r.document(src, PLAIN_OPTIONS);
+    r.build_plain(diagrams)
+}
+
+/// Renders one Mermaid source as a block of [`render_plain`].
+#[must_use]
+pub fn diagram_plain(source: &str, diagrams: &mut usize) -> String {
+    let mut r = Renderer::without_notes(*diagrams);
+    r.start_mermaid();
+    r.mermaid_text(source);
+    r.end_mermaid();
+    r.build_plain(diagrams)
 }
 
 fn heading_level(level: HeadingLevel) -> u8 {
@@ -134,6 +159,26 @@ fn is_web_link(url: &str) -> bool {
 }
 
 impl Renderer {
+    /// A renderer without notes. `diagrams` is the number of Mermaid blocks before it.
+    fn without_notes(diagrams: usize) -> Self {
+        Self {
+            mermaid: mermaid::Mermaid::without_notes(diagrams),
+            ..Self::default()
+        }
+    }
+
+    fn build_plain(self, diagrams: &mut usize) -> String {
+        *diagrams = self.mermaid.count();
+        output::build(self.ops, &self.blocks, false).html
+    }
+
+    fn document(&mut self, src: &str, options: Options) {
+        for event in Parser::new_ext(src, options) {
+            self.event(event);
+        }
+        self.end_section();
+    }
+
     fn html(&mut self, s: &str) {
         if let Some(Op::Html(last)) = self.ops.last_mut() {
             last.push_str(s);
@@ -403,40 +448,6 @@ impl Renderer {
         }
     }
 
-    fn start_list(&mut self, first: Option<u64>) {
-        // The notes of an item go before its first nested list.
-        if self.quote_depth == 0
-            && let Some(item) = self.items.last_mut()
-            && let Some(idx) = item.block
-            && !item.notes_done
-        {
-            item.notes_done = true;
-            self.ops.push(Op::Notes(idx));
-        }
-        match first {
-            None => self.html("<ul>"),
-            Some(1) => self.html("<ol>"),
-            Some(n) => self.html(&format!("<ol start=\"{n}\">")),
-        }
-    }
-
-    fn end_item(&mut self) {
-        let item = self.items.pop();
-        if let Some(Item {
-            block: Some(idx),
-            notes_done,
-        }) = item
-        {
-            if !notes_done {
-                self.ops.push(Op::Notes(idx));
-            }
-            self.close_block("li");
-        } else {
-            self.html("</li>");
-        }
-        self.plain(" ");
-    }
-
     fn end_heading(&mut self, level: u8) {
         if !self.top_level() {
             self.html(&format!("</h{level}>"));
@@ -461,37 +472,5 @@ impl Renderer {
         self.blocks[idx].0.clone_from(&at);
         self.section = Some(at);
         self.counts.clear();
-    }
-
-    fn start_row(&mut self) {
-        self.cell = 0;
-        if self.quote_depth == 0 {
-            let idx = self.start_block("tr", "tr", None);
-            self.table_rows.push(idx);
-        } else {
-            self.html("<tr>");
-        }
-    }
-
-    fn end_row(&mut self) {
-        if self.quote_depth == 0 {
-            self.close_block("tr");
-        } else {
-            self.html("</tr>");
-        }
-        self.plain(" ");
-    }
-
-    fn end_table(&mut self) {
-        if self.in_body {
-            self.html("</tbody>");
-        }
-        self.in_body = false;
-        self.html("</table></div>");
-        // The notes of a row go after the table.
-        for idx in std::mem::take(&mut self.table_rows) {
-            self.ops.push(Op::Notes(idx));
-        }
-        self.plain(" ");
     }
 }

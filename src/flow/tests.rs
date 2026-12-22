@@ -92,11 +92,11 @@ fn answered_after_two_open_states() {
         PageState::Open,
         submitted(r#"{"q1":["redis"],"note":"n"}"#),
     ]);
-    let o = ask(&mut f, render, NONE).unwrap();
+    let o = ask(&mut f, render, 1, NONE).unwrap();
     let Outcome::Answered { a } = o else {
         panic!("{o:?}")
     };
-    assert_eq!(a.q1, vec!["redis"]);
+    assert_eq!(a.selected, [["redis"]]);
     assert_eq!(a.note.as_deref(), Some("n"));
     assert_eq!(f.pages, ["first"]);
     assert_eq!(
@@ -121,7 +121,7 @@ fn dismissed_removes_files_but_sends_no_overlay_close() {
         let o = if run_review {
             review(&mut f, render, NONE)
         } else {
-            ask(&mut f, render, NONE)
+            ask(&mut f, render, 1, NONE)
         }
         .unwrap();
         assert_eq!(o, Outcome::Dismissed);
@@ -179,7 +179,7 @@ fn a_failed_reopen_gives_the_status_back_and_is_returned() {
         }
     );
     let mut p = Once(Fake::new(vec![submitted(ASK_TIME_UP_WITH_TEXT)]).again(&[true]));
-    let e = ask(&mut p, render, NONE).unwrap_err();
+    let e = ask(&mut p, render, 1, NONE).unwrap_err();
     assert_eq!(e.exit_code(), 3);
     assert_eq!(p.0.calls.last().map(String::as_str), Some("clear_waiting"));
 }
@@ -191,7 +191,7 @@ fn poll_error_gives_the_status_back_and_is_returned() {
         let e = if run_review {
             review(&mut f, render, NONE)
         } else {
-            ask(&mut f, render, NONE)
+            ask(&mut f, render, 1, NONE)
         }
         .unwrap_err();
         assert!(matches!(&e, FlowError::Present(PresentError::Failed(m)) if m == "gone"));
@@ -222,7 +222,7 @@ fn invalid_value_closes_gives_the_status_back_and_is_returned() {
         let e = if run_review {
             review(&mut f, render, NONE)
         } else {
-            ask(&mut f, render, NONE)
+            ask(&mut f, render, 1, NONE)
         }
         .unwrap_err();
         assert!(matches!(e, FlowError::Answer(_)), "{value}");
@@ -289,7 +289,7 @@ fn open_error_is_returned_and_touches_no_status() {
         let e = if run_review {
             review(&mut p, render, NONE)
         } else {
-            ask(&mut p, render, NONE)
+            ask(&mut p, render, 1, NONE)
         }
         .unwrap_err();
         assert!(matches!(

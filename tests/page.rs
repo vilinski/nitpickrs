@@ -203,7 +203,7 @@ fn assets_stay_small() {
             .map(|f| std::fs::metadata(root.join(f)).unwrap().len())
             .sum();
         assert!(
-            total <= 15_000,
+            total <= 20_000,
             "assets of the {page} page are {total} bytes"
         );
     }

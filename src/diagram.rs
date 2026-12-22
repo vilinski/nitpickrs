@@ -72,7 +72,17 @@ pub enum DiagramError {
 /// Returns a [`DiagramError`] for a syntax error, a diagram type that nitpickrs does not
 /// render, a panic of the renderer, or an SVG that is not well-formed.
 pub fn render(source: &str, block: &str, number: usize) -> Result<Rendered, DiagramError> {
-    catch_unwind(AssertUnwindSafe(|| draw(source, block, number)))
+    catch_unwind(AssertUnwindSafe(|| draw(source, Some(block), number)))
+        .map_err(|_| DiagramError::Panic)?
+}
+
+/// Renders a Mermaid block of a page without notes: the SVG has no address and no `tabindex`.
+///
+/// # Errors
+///
+/// Returns a [`DiagramError`] as [`render`] does.
+pub fn render_plain(source: &str, number: usize) -> Result<Rendered, DiagramError> {
+    catch_unwind(AssertUnwindSafe(|| draw(source, None, number)))
         .map_err(|_| DiagramError::Panic)?
 }
 
@@ -80,7 +90,10 @@ pub fn render(source: &str, block: &str, number: usize) -> Result<Rendered, Diag
 ///
 /// The renderer gets no style of the source. Only the checked author colors of the nodes
 /// stay, and the cleaner writes them into the SVG (see [`colors`]).
-fn draw(source: &str, block: &str, number: usize) -> Result<Rendered, DiagramError> {
+/// Without a `block` the SVG has no addresses.
+fn draw(source: &str, block: Option<&str>, number: usize) -> Result<Rendered, DiagramError> {
+    let notes = block.is_some();
+    let block = block.unwrap_or_default();
     let parsed = parse_mermaid(source).map_err(|e| DiagramError::Parse(e.to_string()))?;
     let mut graph = parsed.graph;
     if !matches!(
@@ -119,7 +132,7 @@ fn draw(source: &str, block: &str, number: usize) -> Result<Rendered, DiagramErr
         }
     }
     if matches!(graph.kind, DiagramKind::Timeline | DiagramKind::Gantt) {
-        return schedule::render(graph, block, number);
+        return schedule::render(graph, block, notes, number);
     }
     let theme = theme::theme(graph.kind);
     let config = theme::layout();
@@ -134,6 +147,7 @@ fn draw(source: &str, block: &str, number: usize) -> Result<Rendered, DiagramErr
         &svg,
         &Marks {
             number,
+            notes,
             edges: &marks,
             nodes: &nodes,
         },

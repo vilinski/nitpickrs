@@ -94,6 +94,8 @@ pub struct Mark {
 pub struct Marks<'a> {
     /// The number of the diagram in the document. The ids get the prefix `d<number>-`.
     pub number: usize,
+    /// The page has notes, so the marks go into the SVG. Without it the SVG has no address.
+    pub notes: bool,
     /// The mark of each edge. The edge `edge-N` of the renderer gets the mark at index N.
     pub edges: &'a [Mark],
     /// The box of each node that the renderer draws, in draw order.
@@ -264,7 +266,7 @@ impl Cleaner<'_> {
 
         if let Some(mark) = path_of {
             self.out.push_str("<g class=\"edge\"");
-            push_mark(&mut self.out, mark);
+            push_mark(&mut self.out, mark, self.marks.notes);
             self.out.push('>');
             if let Some(d) = value("d") {
                 let _ = write!(
@@ -286,14 +288,17 @@ impl Cleaner<'_> {
                 .and_then(|v| v.parse::<usize>().ok())
                 .and_then(|i| self.groups.get(i))
         {
-            self.out.push_str(" class=\"node\" tabindex=\"0\"");
-            push_mark(&mut self.out, mark);
+            self.out.push_str(" class=\"node\"");
+            if self.marks.notes {
+                self.out.push_str(" tabindex=\"0\"");
+            }
+            push_mark(&mut self.out, mark, self.marks.notes);
         }
         if name == "rect" && label_of.is_some() {
             let _ = write!(self.out, " fill=\"{EDGE_LABEL_FILL}\" stroke=\"none\"");
         }
         if let Some(mark) = label_of {
-            push_mark(&mut self.out, mark);
+            push_mark(&mut self.out, mark, self.marks.notes);
         }
         if empty {
             self.out.push_str("/>");
@@ -392,7 +397,7 @@ impl Cleaner<'_> {
                 continue;
             };
             let mut group = String::from("<g class=\"node\"");
-            push_mark(&mut group, mark);
+            push_mark(&mut group, mark, self.marks.notes);
             group.push('>');
             group.push_str(&paint.apply(&self.out[start..end]));
             group.push_str("</g>");
@@ -402,7 +407,11 @@ impl Cleaner<'_> {
 }
 
 /// Writes ` data-at="..." data-q="..."`. An empty quote is left out.
-fn push_mark(out: &mut String, mark: &Mark) {
+/// A page without notes gets neither.
+fn push_mark(out: &mut String, mark: &Mark, notes: bool) {
+    if !notes {
+        return;
+    }
     let _ = write!(out, " data-at=\"{}\"", escape(&mark.at));
     if !mark.q.is_empty() {
         let _ = write!(out, " data-q=\"{}\"", escape(&mark.q));

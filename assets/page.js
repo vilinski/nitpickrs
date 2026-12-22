@@ -2,22 +2,28 @@
   "use strict";
   const send = document.getElementById("send");
   const note = document.getElementById("note");
-  const inputs = Array.from(document.querySelectorAll('input[name="q1"]'));
+  // Each question has its own input name: q1, q2 and so on.
+  const inputs = Array.from(document.querySelectorAll("input"));
+  const names = Array.from(new Set(inputs.map(function (i) { return i.name; })));
+  const several = names.length > 1;
   let sent = false;
 
-  function checked() {
-    return inputs.filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
+  function checked(name) {
+    return inputs.filter(function (i) { return i.name === name && i.checked; }).map(function (i) { return i.value; });
   }
 
   function update() {
-    send.disabled = checked().length === 0 && note.value.trim() === "";
+    const done = names.filter(function (name) { return checked(name).length > 0; }).length;
+    send.disabled = done === 0 && note.value.trim() === "";
+    if (several) { send.textContent = "Send (" + done + " of " + names.length + " answered)"; }
   }
 
   // `extra` holds the fields of the value before the answer, for example the end of the time.
   function post(extra) {
     if (sent) { return; }
     sent = true;
-    const a = Object.assign(extra, { q1: checked() });
+    const a = extra;
+    names.forEach(function (name) { a[name] = checked(name); });
     const n = note.value.trim();
     if (n !== "") { a.note = extra.timeout ? note.value : n; }
     nitpick.submit(a, ()=>{ sent = false; });
@@ -31,6 +37,12 @@
   // offers to go on.
   const change = nitpick.clock(document.querySelector("main"), function () { post({ timeout: true }); }, true);
 
+  // With several questions a selection starts the countdown again, as typing does.
+  function selected() {
+    update();
+    if (several) { change(); }
+  }
+
   inputs.forEach(function (i) {
     // A radio fires no change event when the checked one is clicked again.
     // A mouse click on the selected card clears it. Only pointerdown arms this,
@@ -41,11 +53,12 @@
       card.addEventListener("pointerdown", function () { wasChecked = i.checked; });
     }
     i.addEventListener("click", function () {
-      if (i.type === "radio" && wasChecked) { i.checked = false; }
+      // A click that clears the card fires no change event.
+      if (i.type === "radio" && wasChecked) { i.checked = false; selected(); }
       wasChecked = false;
       update();
     });
-    i.addEventListener("change", update);
+    i.addEventListener("change", selected);
   });
   note.addEventListener("input", function () { update(); change(); });
   send.addEventListener("click", submit);
@@ -64,7 +77,7 @@
   // The answer of the last round, when the time ended with a typed text.
   try {
     const kept = JSON.parse(document.querySelector("main").getAttribute("data-kept"));
-    inputs.forEach(function (i) { i.checked = kept.q1.indexOf(i.value) >= 0; });
+    inputs.forEach(function (i) { i.checked = kept[i.name].indexOf(i.value) >= 0; });
     note.value = kept.note || "";
   } catch (e) { /* nothing kept */ }
   update();

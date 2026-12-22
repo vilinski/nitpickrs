@@ -5,7 +5,7 @@ fn a_paused_page_is_not_closed_at_the_deadline() {
     let mut states = vec![PageState::Open; 50];
     states.push(PageState::Dismissed);
     let mut f = Fake::new(states);
-    assert_eq!(ask(&mut f, render, NONE).unwrap(), Outcome::Dismissed);
+    assert_eq!(ask(&mut f, render, 1, NONE).unwrap(), Outcome::Dismissed);
     assert_eq!(f.calls.iter().filter(|c| *c == "poll p1").count(), 51);
     assert!(!f.calls.iter().any(|c| c.starts_with("close_overlay")));
 }
@@ -13,7 +13,7 @@ fn a_paused_page_is_not_closed_at_the_deadline() {
 #[test]
 fn time_up_with_text_and_no_gives_timeout() {
     let mut f = Fake::new(vec![submitted(ASK_TIME_UP_WITH_TEXT)]);
-    let o = ask(&mut f, render, NONE).unwrap();
+    let o = ask(&mut f, render, 1, NONE).unwrap();
     assert_eq!(o, Outcome::Timeout { notes: vec![] });
     assert_eq!(o.exit_code(), 4);
     assert_eq!(o.to_json().unwrap(), r#"{"status":"timeout"}"#);
@@ -43,7 +43,7 @@ fn time_up_without_text_shows_no_dialog() {
         let o = if run_review {
             review(&mut f, render, NONE)
         } else {
-            ask(&mut f, render, NONE)
+            ask(&mut f, render, 1, NONE)
         }
         .unwrap();
         assert_eq!(o.exit_code(), 4, "{value}");
@@ -60,7 +60,7 @@ fn time_up_with_text_asks_again_and_yes_reopens_the_page() {
         submitted(r#"{"q1":["b"],"note":"whole"}"#),
     ])
     .again(&[true]);
-    let o = ask(&mut f, render, NONE).unwrap();
+    let o = ask(&mut f, render, 1, NONE).unwrap();
     let Outcome::Answered { a } = o else {
         panic!("{o:?}")
     };
@@ -115,7 +115,7 @@ fn each_round_can_ask_again() {
         submitted(ASK_TIME_UP_WITH_TEXT),
     ])
     .again(&[true, false]);
-    let o = ask(&mut f, render, NONE).unwrap();
+    let o = ask(&mut f, render, 1, NONE).unwrap();
     assert_eq!(o, Outcome::Timeout { notes: vec![] });
     assert_eq!(f.pages.len(), 2);
     assert_eq!(f.calls.iter().filter(|c| *c == "ask_again").count(), 2);

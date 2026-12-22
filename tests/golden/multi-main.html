@@ -1,0 +1,13 @@
+<main data-timeout="90">
+<svg style="position:absolute;width:0;height:0" aria-hidden="true">
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></symbol><symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="10" y1="9" x2="10" y2="15"/><line x1="14" y1="9" x2="14" y2="15"/></symbol></svg>
+<header class="hl"><button type="button" id="countdown" title="Pause or continue the time" hidden><svg aria-hidden="true"><use href="#i-clock"/></svg><span id="countdown-text"></span></button></header>
+<div id="paused" hidden>Paused. Click the time to continue.</div>
+<h1>Which checks to run?</h1>
+<label class="card"><input type="checkbox" name="q1" value="lint"><span class="label">Lint</span></label>
+<label class="card"><input type="checkbox" name="q1" value="tests" checked><span class="label">Tests<span class="badge">Recommended</span></span><span class="sub">fast suite</span></label>
+<label class="note" for="note">Note (optional)</label>
+<textarea id="note" rows="3"></textarea>
+<button id="send" type="button" disabled>Send</button>
+<div id="err" role="alert"></div>
+</main>
