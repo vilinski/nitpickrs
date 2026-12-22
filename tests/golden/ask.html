@@ -59,8 +59,11 @@ const web={ request(cmd, o) {
 	gone = true;
 	return fetch(to, { method: "POST", body: o.args.value }).then((r)=>{
 		if (!r.ok) throw "HTTP " + r.status;
-		show("Done. You can close this page.");
+		const v=JSON.parse(o.args.value || "{}");
+		show((v.timeout || v.failed || v.done === false ? "The time is up." : "Done.") + " You can close this page.");
 		$("err").style.color = "inherit";
+		["confirm", "paused", "countdown"].forEach((id)=>{ if ($(id)) $(id).hidden = true; });
+		document.body.inert = true;
 	}).catch((e)=>{ gone = false; throw e; });
 } };
 const host=window.agterm || window.ngterm || (/^http/.test(window.location?.protocol) && web);
@@ -68,6 +71,11 @@ const NO_HOST="No terminal host found (window.agterm or window.ngterm).";
 const $ = (id)=>document.getElementById(id);
 const on=(x, type, f, opts)=>x.addEventListener(type, f, opts);
 const show=(text)=>{ if ($("err")) $("err").textContent = text; };
+// In a browser a link would replace the page and lose the notes.
+if (host === web) on(document, "click", (e)=>{
+	const a=e.target.closest("a[href]");
+	if (a) a.target = "_blank";
+});
 function call(cmd, args, action, failed, onFail) {
 	const fail=(text)=>{ show(text); if (onFail) onFail(); };
 	if (!host) { fail(NO_HOST + " Cannot " + action + "."); return; }

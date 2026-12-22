@@ -37,8 +37,10 @@ enum Cmd {
         #[arg(long, default_value_t = 90)]
         timeout: u64,
         /// Serve the page on 127.0.0.1 instead of the terminal overlay. Needs no terminal
-        /// session. The line `nitpickrs: page <url>` on stderr has the address. The end of the
-        /// time ends the command. It waits without a limit until somebody opens the page.
+        /// session. The line `nitpickrs: page <url>` on stderr has the address. Open it in only
+        /// 1 place at a time. Send, Escape or the end of the time on the open page ends the
+        /// command. If nobody opens the page, or it is closed before that, no limit
+        /// ends the command: the caller must stop it.
         #[arg(long)]
         http: bool,
     },
@@ -61,8 +63,10 @@ enum Cmd {
         #[arg(long)]
         notes: Option<PathBuf>,
         /// Serve the page on 127.0.0.1 instead of the terminal overlay. Needs no terminal
-        /// session. The line `nitpickrs: page <url>` on stderr has the address. The end of the
-        /// time ends the command. It waits without a limit until somebody opens the page.
+        /// session. The line `nitpickrs: page <url>` on stderr has the address. Open it in only
+        /// 1 place at a time. Send, Escape or the end of the time on the open page ends the
+        /// command. If nobody opens the page, or it is closed before that, no limit
+        /// ends the command: the caller must stop it.
         #[arg(long)]
         http: bool,
     },

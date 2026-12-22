@@ -83,7 +83,8 @@ pub enum PageState {
 /// Why a page could not be shown or read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PresentError {
-    /// No terminal, no command or the overlay slot is taken (exit 3).
+    /// The page cannot be shown now (exit 3): no terminal, no command, the overlay slot is
+    /// taken, or the page server cannot start.
     #[error("{0}")]
     Unavailable(String),
     /// Any other failure (exit 1).
@@ -103,31 +104,36 @@ impl PresentError {
 }
 
 /// Shows a page and reads its state.
+///
+/// A presenter without a terminal session has no overlay, no status and no dialog.
+/// Its methods for these parts do nothing, and [`Presenter::ask_again`] returns false.
 pub trait Presenter {
     /// Opens the page and returns the page id.
     ///
     /// # Errors
     ///
-    /// Returns [`PresentError::Unavailable`] when no overlay can be shown now,
+    /// Returns [`PresentError::Unavailable`] when the page cannot be shown now,
     /// and [`PresentError::Failed`] for any other failure.
     fn open(&mut self, html: &str) -> Result<String, PresentError>;
     /// Reads the state of the page.
     ///
     /// # Errors
     ///
-    /// Returns [`PresentError`] when the terminal cannot report the state of the page.
+    /// Returns [`PresentError`] when the state of the page cannot be read.
     fn poll(&mut self, page: &str) -> Result<PageState, PresentError>;
     /// Closes the overlay panel of a page. Best effort, never fails.
+    /// Does nothing when the presenter has no overlay.
     ///
     /// `ask` calls it after the submitted value was read and at the timeout.
     /// It closes the panel only when the overlay in the slot is still
     /// this page, so it never closes a newer page.
     /// It does not touch the temp files.
     fn close_overlay(&mut self, page: &str);
-    /// Removes the temp files of the page. Best effort, never fails.
+    /// Removes the temp files of the page, if it has any. Best effort, never fails.
     fn close(&mut self, page: &str);
     /// Shows that the agent waits for the human: remembers the status of the session
     /// and sets the status `blocked`. Best effort, never fails.
+    /// Does nothing when the presenter has no session.
     ///
     /// Call it after the page opened, and call [`Presenter::clear_waiting`] when it is done.
     fn signal_waiting(&mut self);
@@ -136,6 +142,7 @@ pub trait Presenter {
     fn clear_waiting(&mut self);
     /// Asks the human in a dialog whether the page opens again with the started text.
     /// The dialog closes itself after [`ASK_AGAIN_SECS`]. True only for Yes; never fails.
+    /// Always false when the presenter has no dialog.
     fn ask_again(&mut self) -> bool;
 }
 

@@ -131,8 +131,15 @@ The JSON on stdout and the exit codes stay the same.
 
 - The token is random, and each run has a new one.
   The server refuses a request with another token or another `Host`, so open the address as it is printed.
+- Open the address in only 1 place at a time.
+  Each open copy has its own countdown, and the first copy that sends a result ends the command.
+  A forgotten copy can end the command while you write in another one.
 - The page owns the countdown.
-  If nobody opens the page, the command waits until the caller stops it.
+  Only Send, Escape or the end of the time on the open page ends the command.
+  If nobody opens the page, or if you close or leave it before that, the page sends nothing.
+  The command then waits until the caller stops it.
+- A link in a plan opens in a new tab, so the page keeps your notes.
+- After the result, the page takes no more input and tells you that you can close it.
 - There is no dialog to reopen the page.
   If time runs out, the command returns `timeout` at once, and `review` includes your notes.
 - No terminal session gets the status `blocked`.

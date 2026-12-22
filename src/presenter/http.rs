@@ -30,7 +30,8 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(50);
 
 /// A presenter that serves the page on 127.0.0.1.
 ///
-/// A page that nobody opens never ends, because the page owns the countdown.
+/// The page owns the countdown. A page that nobody opens, or that is closed before a result,
+/// never ends. Each open copy has its own countdown, and the first result counts.
 /// The server runs until the program ends.
 #[derive(Debug, Default)]
 pub struct HttpPresenter {

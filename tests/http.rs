@@ -277,11 +277,17 @@ fn http_serves_the_page_at_the_stderr_url() {
     assert_eq!(token.len(), 32);
     assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
 
-    // A silent connection, as browsers open them, does not block the page.
+    // A silent connection, as browsers open them, does not block the page. The server drops it
+    // after 10 seconds, so a blocked load would take that long.
     let _silent = TcpStream::connect(&host).unwrap();
     for _ in 0..2 {
+        let start = Instant::now();
         let (status, reply) = page.send("GET", "", "");
         assert_eq!(status, 200);
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "the silent connection blocked the page"
+        );
         let (head, body) = reply.split_once("\r\n\r\n").unwrap();
         assert!(head.contains("Content-Type: text/html; charset=utf-8"));
         assert!(head.contains(&format!("Content-Length: {}", body.len())));
