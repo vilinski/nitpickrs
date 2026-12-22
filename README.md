@@ -25,13 +25,10 @@ In this example, you ask who will monitor the rollout and suggest a 24-hour sess
 
 ## Install
 
-The screenshots show the development branch (`master`).
-In version 0.3.0, the question dialog has other colors.
-
 ```sh
 cargo install \
   --git https://github.com/vilinski/nitpickrs \
-  --tag v0.3.0
+  --tag v0.3.1
 ```
 
 For Claude Code and Codex there is a skill, the plugin `nitpickrs` of the marketplace [vilinski/skills](https://github.com/vilinski/skills):
