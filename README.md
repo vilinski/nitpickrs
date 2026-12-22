@@ -25,7 +25,7 @@ The agent writes a few lines of text and reads a few lines of JSON, so a questio
 ```sh
 cargo install \
   --git https://github.com/vilinski/nitpickrs \
-  --tag v0.2.0
+  --tag v0.3.0
 ```
 
 For Claude Code and Codex there is a skill, the plugin `nitpickrs` of the marketplace [vilinski/skills](https://github.com/vilinski/skills):
