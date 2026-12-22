@@ -404,8 +404,9 @@ fn styles_and_scripts_stay_small() {
         names.iter().any(|n| n == "review.js"),
         "the review assets are in the sum: {names:?}"
     );
-    // Raised from 23 000 for the light and the dark color theme.
-    assert!(size <= 23_500, "{names:?}: {size} bytes");
+    // Raised from 23 000 for the light and the dark color theme, and from 23 500 to 24 500
+    // for the HTTP bridge.
+    assert!(size <= 24_500, "{names:?}: {size} bytes");
 }
 
 #[test]

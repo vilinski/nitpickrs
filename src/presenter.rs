@@ -1,7 +1,10 @@
-//! The terminal presenter: shows a page in an agterm or ngterm overlay and reads the result.
+//! The presenters: they show a page and read its result.
+//!
+//! [`TerminalPresenter`] uses an agterm or ngterm overlay. [`HttpPresenter`] serves the page on
+//! localhost for a caller without a terminal session.
 //!
 //! Both terminals have the same overlay subcommands, so one name table covers both.
-//! The presenter does not use `--block`: it opens the page and the caller polls the result.
+//! The terminal presenter does not use `--block`: it opens the page and the caller polls the result.
 
 use std::fs;
 use std::io;
@@ -12,9 +15,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 
 mod dialog;
+mod http;
 mod tree;
 
 pub use dialog::ASK_AGAIN_SECS;
+pub use http::HttpPresenter;
 
 /// The names that differ between agterm and ngterm.
 #[derive(Debug, PartialEq, Eq)]
