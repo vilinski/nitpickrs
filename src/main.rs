@@ -7,7 +7,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use nitpickrs::answer::Outcome;
 use nitpickrs::flow::{self, FlowError};
-use nitpickrs::presenter::{self, TerminalPresenter};
+use nitpickrs::presenter::{self, HttpPresenter, TerminalPresenter};
 use nitpickrs::{earlier, markdown, page, question, review};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
@@ -36,6 +36,11 @@ enum Cmd {
         /// with text in progress, you have 30 seconds to reopen the page with your text.
         #[arg(long, default_value_t = 90)]
         timeout: u64,
+        /// Serve the page on 127.0.0.1 instead of the terminal overlay. Needs no terminal
+        /// session. The line `nitpickrs: page <url>` on stderr has the address. The end of the
+        /// time ends the command. It waits without a limit until somebody opens the page.
+        #[arg(long)]
+        http: bool,
     },
     /// Show a markdown file in the terminal overlay, collect notes and print them as JSON
     Review {
@@ -55,6 +60,11 @@ enum Cmd {
         /// and are not in the new output
         #[arg(long)]
         notes: Option<PathBuf>,
+        /// Serve the page on 127.0.0.1 instead of the terminal overlay. Needs no terminal
+        /// session. The line `nitpickrs: page <url>` on stderr has the address. The end of the
+        /// time ends the command. It waits without a limit until somebody opens the page.
+        #[arg(long)]
+        http: bool,
     },
 }
 
@@ -127,6 +137,7 @@ fn run(cmd: Cmd) -> Result<Outcome, Failure> {
             timeout,
             idle,
             notes,
+            http,
         } => {
             let src = read_input(&file)?;
             let earlier_notes = match &notes {
@@ -134,7 +145,6 @@ fn run(cmd: Cmd) -> Result<Outcome, Failure> {
                     .map_err(|e| Failure::new(format!("nitpickrs: {}: {e}", path.display()), 1))?,
                 None => Vec::new(),
             };
-            let mut p = terminal_presenter()?;
             let doc = markdown::render(&src);
             let placed = earlier::place(&doc, earlier_notes);
             let title = file
@@ -142,15 +152,26 @@ fn run(cmd: Cmd) -> Result<Outcome, Failure> {
                 .map_or_else(|| file.to_string_lossy(), |n| n.to_string_lossy());
             let render =
                 |kept: Option<&str>| review::render(&title, &doc, &placed, timeout, idle, kept);
-            Ok(flow::review(&mut p, render, POLL_INTERVAL)?)
+            Ok(if http {
+                flow::review(&mut HttpPresenter::new(), render, POLL_INTERVAL)
+            } else {
+                flow::review(&mut terminal_presenter()?, render, POLL_INTERVAL)
+            }?)
         }
-        Cmd::Ask { file, timeout } => {
+        Cmd::Ask {
+            file,
+            timeout,
+            http,
+        } => {
             let src = read_input(&file)?;
             let q = question::parse(&src)
                 .map_err(|e| Failure::new(format!("nitpickrs: {}: {e}", file.display()), 1))?;
-            let mut p = terminal_presenter()?;
             let render = |kept: Option<&str>| page::render(&q, timeout, kept);
-            Ok(flow::ask(&mut p, render, POLL_INTERVAL)?)
+            Ok(if http {
+                flow::ask(&mut HttpPresenter::new(), render, POLL_INTERVAL)
+            } else {
+                flow::ask(&mut terminal_presenter()?, render, POLL_INTERVAL)
+            }?)
         }
     }
 }

@@ -6,7 +6,7 @@
 //!
 //! The library holds the parser for the `ask` input format (see [`question`]),
 //! the page renderer (see [`page`]), the answer mapping (see [`answer`]),
-//! the terminal presenter (see [`presenter`]) and the ask and review flow (see [`flow`]).
+//! the terminal and HTTP presenters (see [`presenter`]) and the ask and review flow (see [`flow`]).
 //! The markdown renderer for the plan review gives each block an address (see [`markdown`]).
 //! A Mermaid block renders to a cleaned inline SVG with an address for each node and edge (see [`diagram`]).
 //! The notes of an earlier review run find their blocks in the new document (see [`earlier`]).

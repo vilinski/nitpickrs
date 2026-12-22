@@ -1,6 +1,6 @@
 # nitpickrs: interactive dialogs and annotation for coding agents
 
-Status: version 0.2.0 is released (tag `v0.2.0`). Steps 1, 3, 4 and 7 are done. Step 5 is done after 0.2.0 and is not released yet. Step 6 is open. Origin: brainstorm 2026-12-09.
+Status: version 0.2.0 is released (tag `v0.2.0`). Steps 1, 3, 4 and 7 are done. Step 5 is done after 0.2.0 and is not released yet. Step 6 is open: its HTTP presenter is done in this repository, the plugin is not. Origin: brainstorm 2026-12-09.
 
 Not checked:
 - ngterm on a real ngterm. Only the name table and the unit tests cover it.
@@ -22,7 +22,8 @@ later.
 - **Rust CLI + static HTML.** Vanilla JS in the page, about 10-15 KB. No WASM.
 - **Display:** agterm or ngterm overlay first (`agtermctl session overlay open --html` or
   `ngtermctl session overlay open --html`). A bb plugin follows.
-  The presenter sits behind one trait so a local HTTP server or a native window can be added.
+  The presenter sits behind one trait. The local HTTP server for bb is the second presenter (step 6).
+  A native window can be added.
 - **Floating panel (R-4):** the page opens as a floating panel with a frame, not as a full-pane
   overlay. The presenter passes `--size-percent 60 --width 768` to `overlay open`
   (768 = the `main` width 720 plus the body padding 2 x 24 of the `ask` page; the `review` page uses the full 768, R-16).
@@ -449,7 +450,21 @@ TypeScript plugin with `bb.agents.registerTool` that runs the binary and returns
 Check first that a plugin can run a blocking process and show the page. bb on Linux is alpha
 and its plugin guide was not readable on 2026-12-08, so read `docs/` and `examples/plugins/`
 in get-bb/bb before starting.
-Status: open.
+
+bb does not run inside agterm or ngterm, so the plugin uses the HTTP presenter: `ask` and `review` have the flag `--http`.
+
+- The flag needs no terminal session. Without the flag nothing changes.
+- When the page is ready, stderr gets the line `nitpickrs: page http://127.0.0.1:<port>/<token>/`.
+- stdout, the field names and the exit codes stay the same. Exit code 3 also means that the server cannot start.
+- The server listens only on 127.0.0.1. It refuses a wrong token (404), another `Host` (403) and a body above 1 MiB (413).
+- `GET /<token>/` returns the page of the terminal path.
+  `POST /<token>/submit` has the submitted value as its body, and `POST /<token>/close` dismisses the page.
+  The first result counts. The reply goes out before the program ends.
+- There is no native dialog, so the end of the time ends the run. `review` still returns its notes.
+- The page owns the countdown, so a page that nobody opens waits until the caller stops the program.
+- After the result, the page shows "Done. You can close this page.", because the program cannot close it.
+
+Status: the HTTP presenter is done. The plugin is open.
 
 ### 7. Claude Code integration
 Skill stub plus an optional hook on `ExitPlanMode` that opens the plan review.
@@ -463,9 +478,9 @@ Status: done. The skill and the `ExitPlanMode` hook are in the plugin `nitpickrs
 - lavish may be good enough. Mitigation: the spikes are one day each; decide after them.
 
 ## Out of scope for the MVP
-WASM, live Mermaid editing, Excalidraw whiteboards, sliders and charts, a second presenter
-(HTTP or native window), a web gallery.
+WASM, live Mermaid editing, Excalidraw whiteboards, sliders and charts, a native window
+as presenter, a web gallery.
 
 ## Open questions
-- Does bb need an HTTP presenter instead of a plugin-owned view?
+- Does bb need an HTTP presenter instead of a plugin-owned view? Yes, see step 6.
 - Do not copy Huddle code. Its license is unknown.

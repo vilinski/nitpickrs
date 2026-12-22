@@ -19,6 +19,7 @@ The page opens in the overlay of the terminal agterm or ngterm, and the result c
 | `src/markdown/mermaid.rs`, `src/diagram.rs`, `src/diagram/address.rs`, `src/diagram/clean.rs`, `src/diagram/shape.rs`, `src/diagram/theme.rs` | Mermaid blocks: the render to an inline SVG, the addresses of nodes and edges, the cleaner of the SVG, the shapes of the nodes and the colors of the design |
 | `src/diagram/repair.rs`, `src/diagram/repair/end_markers.rs`, `src/diagram/repair/label_gap.rs`, `src/diagram/repair/arrow_end.rs`, `src/diagram/repair/labels.rs` | The repairs of the layout before the draw: the state end dots, the gap beside a flowchart label, the end of a flowchart arrow, and the labels that touch |
 | `src/presenter.rs` | The calls to `agtermctl` and `ngtermctl` |
+| `src/presenter/http.rs` | The server of `--http`: the page on 127.0.0.1 for a caller without a terminal |
 | `src/flow.rs`, `src/answer.rs` | The wait for the answer and the output JSON |
 | `assets/` | The scripts and styles of the pages. They are built into the program |
 | `tests/` | Tests of the command line, the pages (with Node.js) and, in `tests/live/`, the real terminal |

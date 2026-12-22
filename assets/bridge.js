@@ -1,6 +1,18 @@
 const nitpick=(()=>{
 "use strict";
-const host=window.agterm || window.ngterm;
+// `nitpickrs --http`: no terminal, so submit and close are POSTs beside the page.
+let gone=false;
+const web={ request(cmd, o) {
+	const to=cmd.split(".")[2];
+	if (gone || (to !== "submit" && to !== "close")) return Promise.resolve();
+	gone = true;
+	return fetch(to, { method: "POST", body: o.args.value }).then((r)=>{
+		if (!r.ok) throw "HTTP " + r.status;
+		show("Done. You can close this page.");
+		$("err").style.color = "inherit";
+	}).catch((e)=>{ gone = false; throw e; });
+} };
+const host=window.agterm || window.ngterm || (/^http/.test(window.location?.protocol) && web);
 const NO_HOST="No terminal host found (window.agterm or window.ngterm).";
 const $ = (id)=>document.getElementById(id);
 const on=(x, type, f, opts)=>x.addEventListener(type, f, opts);
