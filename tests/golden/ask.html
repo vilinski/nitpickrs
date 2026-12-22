@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Which store for sessions?</title>
 <style>
-:root{color-scheme:light dark;--fg:light-dark(#1d1d1f,#f5f5f7);--bg:light-dark(#fff,#1c1c1e);--line:light-dark(#d2d2d7,#48484a);--mut:light-dark(#6e6e73,#98989d);--con:light-dark(#c0392b,#ff7b6b)}
+:root{color-scheme:light dark;--bb:light-dark(#f5f5f7,#040405);--sf:light-dark(#f5f5f7,#232325);--fb:light-dark(#d8d8dd,#28282a);--tb:light-dark(#2c2c2e,#ccc);--acc:light-dark(#00777d,#56c5c7);--fg:light-dark(#1d1d1f,#d4d4d5);--bg:light-dark(#fff,#080809);--line:light-dark(#d2d2d7,#262628);--mut:light-dark(#6e6e73,#939395);--con:light-dark(#c0392b,#ff7b6b)}
 [data-theme=light]{color-scheme:light}[data-theme=dark]{color-scheme:dark}
 #theme{position:relative}
 #theme button{background:none;border-color:transparent}
@@ -15,19 +15,19 @@
 [role=menu]{position:absolute;top:28px;right:0;z-index:30;display:grid;min-width:110px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:7px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 [role=menuitemradio]{position:relative;padding-left:24px}
 [aria-checked=true]::before{content:"✓";position:absolute;left:8px;color:var(--acc)}
-:root{--card:light-dark(#f5f5f7,#2c2c2e);--acc:light-dark(#0a64d8,#4da3ff);--pro:light-dark(#1a7f37,#4cc267)}
+:root{--pro:light-dark(#1a7f37,#4cc267)}
 *{box-sizing:border-box}
-body{margin:0;padding:24px;font:15px/1.45 -apple-system,system-ui,sans-serif;color:var(--fg);background:var(--bg)}
-main{max-width:720px;margin:0 auto}
+body{margin:0;font:15px/1.45 -apple-system,system-ui,sans-serif;color:var(--fg);background:var(--bb)}
+main{background:var(--bg);padding:24px;max-width:768px;margin:0 auto}
 h1{font-size:20px;margin:0 0 16px;padding-right:32px}
-.card{position:relative;display:grid;grid-template-columns:1fr;gap:2px 12px;padding:12px 40px 12px 14px;margin:0 0 10px;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.card{position:relative;display:grid;grid-template-columns:1fr;gap:2px 12px;padding:12px 40px 12px 14px;margin:0 0 10px;background:var(--sf);border:1px solid var(--line);border-radius:10px;cursor:pointer}
 .card:hover{border-color:var(--acc)}
 .card:has(input:checked){border:2px solid var(--acc);padding:11px 39px 11px 13px}
 .card input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
 .card:has(input:checked)::after{content:"\2713";position:absolute;top:9px;right:13px;color:var(--acc);font-weight:700}
 .card:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
 .label{font-weight:600}
-.badge{margin-left:8px;padding:1px 8px;font-size:12px;font-weight:500;color:#fff;background:var(--acc);border-radius:10px}
+.badge{margin-left:8px;padding:1px 8px;font-size:12px;font-weight:500;color:var(--bg);background:var(--acc);border-radius:10px}
 .sub{color:var(--mut);font-size:13px}
 .pc{margin:4px 0 0;padding:0;list-style:none;font-size:13px}
 .pc li{padding-left:16px;position:relative}
@@ -35,8 +35,8 @@ h1{font-size:20px;margin:0 0 16px;padding-right:32px}
 .pc .pro:before{content:"+";color:var(--pro)}
 .pc .con:before{content:"-";color:var(--con)}
 .note{display:block;margin:16px 0 4px;color:var(--mut);font-size:13px}
-textarea{width:100%;min-height:72px;padding:8px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;resize:vertical}
-button{margin-top:12px;padding:8px 20px;font:inherit;font-weight:600;color:#fff;background:var(--acc);border:0;border-radius:8px;cursor:pointer}
+textarea{width:100%;min-height:72px;padding:8px;font:inherit;color:var(--tb);background:var(--bg);border:1px solid var(--fb);border-radius:8px;resize:vertical}
+button{margin-top:12px;padding:8px 20px;font:inherit;font-weight:600;color:var(--bg);background:var(--acc);border:0;border-radius:8px;cursor:pointer}
 button:disabled{opacity:.4;cursor:default}
 #err{margin-top:12px;color:var(--con);font-weight:600}
 [hidden]{display:none!important}

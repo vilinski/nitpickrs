@@ -70,7 +70,11 @@ const npLive = (function (SESSION_ID) {
 
   // The computed colors of the body and of each probe. A probe is a function that finds 1 element.
   function look(probes) {
-    const out = { body: colorsOf(document.body) };
+    const out = {
+      body: colorsOf(document.body),
+      main: colorsOf(document.querySelector("main")),
+      send: colorsOf(document.getElementById("send")),
+    };
     Object.keys(probes).forEach(function (k) { out[k] = colorsOf(probes[k]()); });
     return out;
   }

@@ -4,15 +4,18 @@
 [![Version](https://img.shields.io/github/v/tag/vilinski/nitpickrs?label=version&sort=semver)](https://github.com/vilinski/nitpickrs/tags)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 
-Interactive dialogs and plan review for coding agents.
+Answer a coding agent’s questions and review its plans in your terminal.
+The agent opens a dialog in the terminal overlay and gets your response as one line of JSON.
 
-A coding agent calls `nitpickrs` when it needs a decision or a review from you.
-The program shows a page in the overlay of your terminal and prints your answer as 1 line of compact JSON.
+- [Ask a question](#ask-a-question) with `nitpickrs ask`.
+  Choose an option, add a note, or do both.
+- [Review a plan](#review-a-plan) with `nitpickrs review`.
+  Attach notes to Markdown blocks or selected text.
+  You can also comment on nodes and edges in Mermaid diagrams.
 
-- `nitpickrs ask` shows a question with options. You select an option, write a note, or do both.
-- `nitpickrs review` shows a markdown plan. You click a block or select text and write notes.
+In this example, you ask who will monitor the rollout and suggest a 24-hour session limit on the Redis node.
 
-The agent writes a few lines of text and reads a few lines of JSON, so a question costs few tokens.
+<img src="docs/screenshots/review.png" width="680" alt="Dark review dialog with a rollout note and a draft note on the Redis node in a Mermaid diagram.">
 
 ## Requirements
 
@@ -21,6 +24,9 @@ The agent writes a few lines of text and reads a few lines of JSON, so a questio
 - The Rust toolchain, for the installation.
 
 ## Install
+
+The screenshots show the development branch (`master`).
+In version 0.3.0, the question dialog has other colors.
 
 ```sh
 cargo install \
@@ -39,16 +45,18 @@ claude plugin install \
 
 ## Ask a question
 
-Write the question to a file:
+<img src="docs/screenshots/ask.png" width="680" alt="Dark question dialog with Redis selected over Postgres and a note to use Redis only in production.">
+
+Save this question as `question.md`.
 
 ```markdown
 ---
-ask: Which store for sessions?
+ask: Where should we store sessions?
 ---
-- *Redis | already runs the job queue
-  + sub-ms reads
-  - another service
-- Postgres table | no new service
+- *Redis | Already runs the job queue
+  + Fast reads
+  - Shares memory with the queue
+- Postgres table | No new service
 ```
 
 ```sh
@@ -56,7 +64,7 @@ nitpickrs ask question.md
 ```
 
 ```json
-{"status":"answered","a":{"q1":["redis"],"note":"only for production"}}
+{"status":"answered","a":{"q1":["redis"],"note":"Use Redis only in production."}}
 ```
 
 | Syntax | Meaning |
@@ -68,7 +76,11 @@ nitpickrs ask question.md
 | `- *Label` | The recommended option. The page selects it at the start |
 | indented `+ ...` and `- ...` | The pros and cons of the option above |
 
-The id of an option is its label in lower case, with one `-` for each run of characters that are not letters or digits.
+To send only a note, click the selected option to clear it.
+
+The option ID uses the lowercase letters and digits of the label.
+Each group of other characters between them becomes one hyphen.
+For example, `C++ / Rust!` becomes `c-rust`.
 
 ## Review a plan
 
@@ -76,12 +88,18 @@ The id of an option is its label in lower case, with one `-` for each run of cha
 nitpickrs review plan.md
 ```
 
+When you send both notes in the screenshot, the agent receives this JSON on one line.
+
 ```json
-{"status":"reviewed","notes":[{"at":"h2:Rollout/p3","quote":"switch DNS","note":"who owns this?"}]}
+{"status":"reviewed","notes":[{"at":"h2:Rollout/p1","quote":"Enable Redis on Friday.","note":"Who will monitor the rollout?"},{"at":"h2:Sign in/diagram1/node:C","quote":"Redis","note":"Set a 24-hour expiry on each session."}]}
 ```
 
-`at` is the address of the block: the heading, then the type and the number of the block below it.
-`quote` is the selected text, when you selected text and not a whole block.
+`at` identifies the part of the plan that you commented on.
+For example, `h2:Rollout/p1` points to the first paragraph under “Rollout”.
+The suffix `diagram1/node:C` points to node C in the first diagram under “Sign in”.
+
+`quote` contains the text you commented on.
+For a Mermaid node or a labeled edge, it contains the label.
 
 A timeline period uses its position and time label.
 A Gantt task uses its ID.

@@ -321,8 +321,8 @@ plan: show notes again on matching blocks.
     - On the review page the gear sits at the end of the top bar. On the `ask` page it is fixed at the top right.
   - Each color is one variable with `light-dark(LIGHT,DARK)`. `assets/theme.css` sets `color-scheme:light dark` on `:root`,
     and `[data-theme=light]` or `[data-theme=dark]` sets one scheme. So one palette serves the 3 modes.
-    `assets/theme.css` holds the base colors (text, page, line, muted text, danger) for `ask`.
-    `assets/review.css` comes after it and sets its own values of these base colors, so each page keeps its own colors.
+    Both pages use the colors of the review design for text, backgrounds, cards, borders and the primary action.
+    `assets/theme.css` defines these colors for both pages.
     A diagram gets the colors of the page through the `--dg-` names; its SVG has no fixed hex color.
   - These parts of the design are not in the page: the badge "A", the text "Queued for next agent run", all animations and transitions,
     `min-height: 100vh` (the panel fits the height of the page) and the sample text and script.

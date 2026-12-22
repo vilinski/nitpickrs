@@ -155,7 +155,7 @@ fn page_follows_the_system_theme_with_the_shared_switch() {
     assert!(html.contains("[data-theme=dark]{color-scheme:dark}"));
     // theme.css comes first, so page.css can add to it.
     let at_theme = html.find("color-scheme:light dark").unwrap();
-    let at_card = html.find("--card:").unwrap();
+    let at_card = html.find(".card{").unwrap();
     assert!(at_theme < at_card);
 }
 

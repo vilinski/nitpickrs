@@ -180,7 +180,7 @@ fn the_page_has_no_style_of_the_ask_page_and_no_external_resource() {
     // The page follows the system theme like ask, but has no style of the ask page.
     assert!(html.contains("[data-theme=light]{color-scheme:light}"));
     assert!(html.contains("color-scheme:light dark"));
-    assert!(!html.contains("--card"));
+    assert!(!html.contains(".card{"));
     assert_eq!(html.matches("<style>").count(), 1);
     assert_eq!(
         html.matches("<script>").count(),

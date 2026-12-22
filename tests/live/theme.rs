@@ -27,32 +27,6 @@ const STEPS: [(&str, Option<&str>, &str); 4] = [
     ("Dark", Some("dark"), "dark"),
 ];
 
-/// The colors that the page must compute in Light and in Dark. The Dark colors are the colors
-/// before the theme menu: they must not change.
-struct Expected {
-    /// The text color and the background of the body in Light, then in Dark.
-    body: [(&'static str, &'static str); 2],
-    /// The other probes of the page.
-    probes: &'static [&'static str],
-}
-
-const ASK: Expected = Expected {
-    body: [
-        ("rgb(29, 29, 31)", "rgb(255, 255, 255)"),
-        ("rgb(245, 245, 247)", "rgb(28, 28, 30)"),
-    ],
-    probes: &["card"],
-};
-
-const REVIEW: Expected = Expected {
-    body: [
-        ("rgb(29, 29, 31)", "rgb(245, 245, 247)"),
-        ("rgb(212, 212, 213)", "rgb(4, 4, 5)"),
-    ],
-    // The author node has the same colors in both themes, so it is not in this list.
-    probes: &["node", "cylinder", "edgeLabel", "dot"],
-};
-
 /// True when the page could not read the storage. The agterm overlay of a file page throws a
 /// `SecurityError` on each access to `localStorage`.
 fn no_storage(stored: &Value) -> bool {
@@ -69,7 +43,7 @@ fn name_of(theme: &Value) -> &'static str {
 }
 
 /// Checks the steps of the first run and the colors in the 3 modes.
-fn assert_first_run(r: &Value, want: &Expected) {
+fn assert_first_run(r: &Value, probes: &[&str]) {
     assert_eq!(
         r["closedAtStart"], true,
         "the menu is open at the start: {r}"
@@ -103,12 +77,33 @@ fn assert_first_run(r: &Value, want: &Expected) {
         before = name;
     }
     let look = &r["look"];
-    for (mode, (fg, bg)) in ["Light", "Dark"].into_iter().zip(want.body) {
-        let body = &look[mode]["body"];
-        assert_eq!(body["color"], fg, "the text color in {mode}: {r}");
-        assert_eq!(body["background"], bg, "the background in {mode}: {r}");
+    // Both dialogs use the review design for the page and the primary action.
+    for (mode, fg, outer, bg, accent) in [
+        (
+            "Light",
+            "rgb(29, 29, 31)",
+            "rgb(245, 245, 247)",
+            "rgb(255, 255, 255)",
+            "rgb(0, 119, 125)",
+        ),
+        (
+            "Dark",
+            "rgb(212, 212, 213)",
+            "rgb(4, 4, 5)",
+            "rgb(8, 8, 9)",
+            "rgb(86, 197, 199)",
+        ),
+    ] {
+        for (element, text, fill) in [("body", fg, outer), ("main", fg, bg), ("send", bg, accent)] {
+            let paint = &look[mode][element];
+            assert_eq!(paint["color"], text, "{element} text in {mode}: {r}");
+            assert_eq!(
+                paint["background"], fill,
+                "{element} background in {mode}: {r}"
+            );
+        }
     }
-    for probe in want.probes {
+    for probe in probes {
         let (light, dark) = (&look["Light"][probe], &look["Dark"][probe]);
         assert!(!light.is_null(), "no {probe} in the page: {r}");
         assert_ne!(
@@ -230,7 +225,7 @@ fn ask_theme_menu_changes_the_colors_without_a_reload() {
     );
     let first = ask_report(&a, "postgres-table");
     eprintln!("live: {first}");
-    assert_first_run(&first, &ASK);
+    assert_first_run(&first, &["card"]);
     assert_eq!(first["kept"], true, "the chosen card is lost: {first}");
     assert_closed(&live, &session);
 
@@ -265,7 +260,7 @@ fn review_theme_menu_changes_the_colors_and_the_diagram_without_a_reload() {
     );
     let first = review_report(&a, 2);
     eprintln!("live: {first}");
-    assert_first_run(&first, &REVIEW);
+    assert_first_run(&first, &["node", "cylinder", "edgeLabel", "dot"]);
     assert_diagram(&first);
     assert_eq!(
         first["kept"],
