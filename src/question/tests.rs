@@ -302,3 +302,37 @@ fn error_open_diagram_before_another_diagram() {
     assert_eq!(e.line, 5);
     assert_eq!(e.message, "the code fence is not closed");
 }
+
+#[test]
+fn error_open_context_fence_before_an_option_diagram() {
+    for info in ["mermaid", "sh"] {
+        for rest in ["- B\n", ""] {
+            let e = err(&format!(
+                "---\nask: x\n---\n```{info}\na-->b\n\n- A\n  ```mermaid\n  c-->d\n  ```\n{rest}"
+            ));
+            assert_eq!(
+                (e.line, &*e.message),
+                (4, "the code fence is not closed"),
+                "{info}, {rest:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_closed_context_fence_before_an_option_diagram_is_valid() {
+    for context in [
+        "```mermaid\na-->b\n```\n",
+        "````md\n```mermaid\na-->b\n```\n````\n",
+        "~~~md\n```mermaid\na-->b\n```\n~~~\n",
+    ] {
+        let q = parse(&format!(
+            "---\nask: x\n---\n{context}\n- A\n  ```mermaid\n  c-->d\n  ```\n- B\n"
+        ))
+        .unwrap();
+        assert_eq!(q.context.trim_end(), context.trim_end());
+        let ids: Vec<&str> = q.options.iter().map(|o| o.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"], "{context}");
+        assert_eq!(q.options[0].diagram.as_deref(), Some("c-->d\n"));
+    }
+}

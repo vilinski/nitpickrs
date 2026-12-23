@@ -13,7 +13,7 @@
 use std::ops::Range;
 use std::path::Path;
 
-use crate::markdown::fence;
+use crate::markdown::{fence, is_mermaid};
 
 mod option;
 pub mod picture;
@@ -209,13 +209,39 @@ fn context_lines(src: &str, body: &[Line<'_>]) -> Result<usize, ParseError> {
                 && !fences.iter().any(|f| f.contains(&(l.start - first.start)))
         })
         .unwrap_or(body.len());
-    if count == body.len()
-        && let Some(open) = fences.last().filter(|f| is_open(text, f))
+    let end = body
+        .get(count)
+        .map_or(text.len(), |l| l.start - first.start);
+    let open = fences
+        .iter()
+        .take_while(|f| f.start < end)
+        .find(|f| holds_diagram_opening(&text[f.start..f.end]))
+        .or_else(|| {
+            fences
+                .last()
+                .filter(|f| count == body.len() && is_open(text, f))
+        });
+    if let Some(open) = open
         && let Some(line) = body.iter().rfind(|l| l.start - first.start <= open.start)
     {
         return Err(ParseError::new(line.no, "the code fence is not closed"));
     }
     Ok(count)
+}
+
+/// Tells if a code fence holds the opening line of a `mermaid` fence with the same mark
+/// and at least the same length.
+///
+/// Then the closing line of that diagram ends the outer fence, and the options between them
+/// are lost. A longer outer fence or one with the other mark can show such an example.
+fn holds_diagram_opening(block: &str) -> bool {
+    let mut lines = block.lines();
+    let Some((mark, len, _)) = lines.next().and_then(fence::opening) else {
+        return false;
+    };
+    lines
+        .filter_map(fence::opening)
+        .any(|(m, l, info)| m == mark && l >= len && is_mermaid(info))
 }
 
 /// Tells if a code fence goes to the end of the text because it has no closing line.
