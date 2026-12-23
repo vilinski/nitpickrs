@@ -79,6 +79,79 @@ The option ID uses the lowercase letters and digits of the label.
 Each group of other characters between them becomes one hyphen.
 For example, `C++ / Rust!` becomes `c-rust`.
 
+### Context, diagrams and pictures
+
+Markdown between the frontmatter and the first option is the context of the question.
+The page shows it above the options: paragraphs, headings, tables, code and Mermaid diagrams.
+A list in the context starts with `* `, because `- ` at column 0 starts an option.
+
+An option can have pictures and a diagram below it, indented as the pros and cons.
+
+````markdown
+---
+ask: How does the user move between the pages?
+---
+The settings have **4 pages** today.
+
+| Page | Opened each week |
+|---|---:|
+| General | 1200 |
+
+- *Sidebar | The list stays visible
+  + Room for more pages
+  ![The sidebar on the left](sidebar.png)
+- Tabs
+  ```mermaid
+  flowchart LR
+    General --> Colors
+    Colors --> Keys
+  ```
+````
+
+| Limit | Value |
+|---|---|
+| Pictures of an option | 3 |
+| Diagrams of an option | 1 |
+| Size of a picture | 2 MiB |
+| Size of all pictures of a page | 8 MiB |
+| Questions in a file | 9 |
+
+A picture is a PNG, JPEG, WebP or GIF file.
+Its path starts at the folder of the question file.
+A web address or an SVG file is an error.
+An image in the context shows only its text.
+
+A diagram that nitpickrs cannot draw shows as code.
+In a flowchart, write 1 edge on each line.
+
+### Several questions
+
+Put the questions one after the other in the file.
+Each one starts with its own frontmatter and can have its own `multi: true`.
+
+```markdown
+---
+ask: Where should we store sessions?
+---
+- *Redis
+- Postgres table
+---
+ask: Which logins do we need?
+multi: true
+---
+- *Password
+- *Passkey
+- Single sign-on
+```
+
+The page has 1 note and 1 Send button for all questions.
+The answers are `q1`, `q2` and so on, in the order of the file.
+A question without a selected option gives an empty list.
+
+```json
+{"status":"answered","a":{"q1":["redis"],"q2":["password","passkey"],"note":"No single sign-on this year."}}
+```
+
 ## Review a plan
 
 ```sh
@@ -117,6 +190,7 @@ Give a task an explicit ID to keep its address when you reorder tasks.
 Click the time to pause all timers.
 Click it again to continue with the same time left.
 Typing in the answer or changing a note restarts the countdown.
+On an `ask` page with several questions, selecting an option restarts it too.
 A round lasts at most 600 seconds or the value of `--timeout`, whichever is longer.
 Pauses can last as long as you need and do not count toward this limit.
 A separate shell timeout can still stop the command.
