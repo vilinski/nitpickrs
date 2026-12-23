@@ -182,6 +182,26 @@ fn ask_page_has_the_fake_terminal() {
 }
 
 #[test]
+fn ask_visuals_page_has_the_fake_terminal() {
+    let dir = root().join("tests/fixtures");
+    let q = question::parse_in(&fixture("ask-visuals.md"), &dir).expect("parse ask-visuals.md");
+    assert_eq!(q.len(), 2);
+    let file = write_page("ask-visuals.html", &page::render(&q, TIMEOUT_SECS, None));
+    assert_fake_terminal_first("ask-visuals.html", &file);
+    assert_eq!(file.matches("<div class=\"context\">").count(), 2);
+    assert_eq!(
+        file.matches("<div class=\"code-block diagram-block")
+            .count(),
+        3
+    );
+    assert_eq!(file.matches("<img src=\"data:image/").count(), 3);
+    for name in ["q1", "q2"] {
+        assert!(file.contains(&format!("name=\"{name}\"")), "{name}");
+    }
+    assert_no_picture_script("ask-visuals.html", &file);
+}
+
+#[test]
 fn review_page_has_the_fake_terminal() {
     let file = write_page("review.html", &with_picture_script(&review_page(vec![])));
     assert_fake_terminal_first("review.html", &file);
