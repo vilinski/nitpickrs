@@ -167,8 +167,8 @@ fn ask_context_shows_paragraph_table_and_code() {
     let tags = tags(&html);
     assert_eq!(count(&tags, "pre"), 1);
     assert_eq!(count(&tags, "img"), 0, "an image in the context is text");
-    assert!(values(&tags, "data-at").is_empty());
-    assert!(values(&tags, "tabindex").is_empty());
+    assert_eq!(values(&tags, "data-at"), [""; 0]);
+    assert_eq!(values(&tags, "tabindex"), [""; 0]);
     // The only buttons are the time and Send.
     assert_eq!(count(&tags, "button"), 2);
     assert!(!html.contains("block-marker"));
@@ -201,8 +201,8 @@ fn ask_draws_diagrams_in_context_and_option() {
         assert_eq!(html.matches("diagram-block").count(), diagrams);
         assert_eq!(count(&tags, "svg"), 2 + diagrams, "{html}");
         assert_eq!(count(&tags, "pre"), 0, "no diagram is a code block");
-        assert!(values(&tags, "data-at").is_empty());
-        assert!(values(&tags, "tabindex").is_empty());
+        assert_eq!(values(&tags, "data-at"), [""; 0]);
+        assert_eq!(values(&tags, "tabindex"), [""; 0]);
         assert_unique_ids(&tags);
     }
     let html = main_of(&questions(&one));
@@ -394,7 +394,7 @@ fn ask_refuses_bad_pictures() {
         let out = ask(&file, &dir);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{name}: {stderr}");
-        assert!(out.stdout.is_empty(), "{name}");
+        assert_eq!(out.stdout, [0; 0], "{name}");
         assert!(
             stderr.contains(&format!(": line {line}: ")),
             "{name}: {stderr}"

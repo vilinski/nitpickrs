@@ -46,6 +46,7 @@ A change can fail, for example when 2 windows write the same key.
   - the user can forget the button
   ```mermaid
   flowchart LR
-    Change[Change] --> Wait[Wait] -->|Apply| Active[Active]
+    Change[Change] --> Wait[Wait]
+    Wait -->|Apply| Active[Active]
   ```
 - *Undo for 10 seconds
