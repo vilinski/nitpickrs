@@ -12,7 +12,7 @@ use crate::answer::{AnswerError, Outcome, Submit, parse_ask, parse_review};
 use crate::presenter::{PageState, PresentError, Presenter};
 
 /// Parses the value that a page submits.
-type Parse = fn(&str) -> Result<Submit, AnswerError>;
+type Parse<'a> = &'a dyn Fn(&str) -> Result<Submit, AnswerError>;
 
 /// Why `ask` or `review` ended without an outcome.
 #[derive(Debug, thiserror::Error)]
@@ -36,7 +36,7 @@ impl FlowError {
     }
 }
 
-/// Opens the ask page and waits for the answer.
+/// Opens the ask page and waits for the answer. The page has `questions` questions.
 ///
 /// `render` makes the page. It gets `None` for the first page and the kept answer
 /// for a page that opens again after the end of the time.
@@ -47,9 +47,10 @@ impl FlowError {
 pub fn ask(
     p: &mut impl Presenter,
     render: impl Fn(Option<&str>) -> String,
+    questions: usize,
     interval: Duration,
 ) -> Result<Outcome, FlowError> {
-    run(p, &render, interval, parse_ask)
+    run(p, &render, interval, &|value| parse_ask(value, questions))
 }
 
 /// Opens the review page and waits for the notes of the human.
@@ -65,7 +66,7 @@ pub fn review(
     render: impl Fn(Option<&str>) -> String,
     interval: Duration,
 ) -> Result<Outcome, FlowError> {
-    run(p, &render, interval, parse_review)
+    run(p, &render, interval, &parse_review)
 }
 
 /// Opens the first page, then runs the rounds.
@@ -77,7 +78,7 @@ fn run(
     p: &mut impl Presenter,
     render: &impl Fn(Option<&str>) -> String,
     interval: Duration,
-    parse: Parse,
+    parse: Parse<'_>,
 ) -> Result<Outcome, FlowError> {
     let page = p.open(&render(None))?;
     p.signal_waiting();
@@ -93,7 +94,7 @@ fn rounds(
     render: &impl Fn(Option<&str>) -> String,
     mut page: String,
     interval: Duration,
-    parse: Parse,
+    parse: Parse<'_>,
 ) -> Result<Outcome, FlowError> {
     loop {
         let submit = wait_page(p, &page, interval, parse)?;
@@ -127,7 +128,7 @@ fn wait_page(
     p: &mut impl Presenter,
     page: &str,
     interval: Duration,
-    parse: Parse,
+    parse: Parse<'_>,
 ) -> Result<Submit, FlowError> {
     loop {
         let state = p.poll(page).inspect_err(|_| {

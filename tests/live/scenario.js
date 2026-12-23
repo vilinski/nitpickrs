@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   // "answer": report, then send. "second-card": click the second card first. "escape": press Escape.
+  // "visuals": choose an option of 2 questions, scroll to Send, report pictures and diagrams.
   // "theme:<last>": use the theme menu, end with the item <last>, and send the report.
   // "themeStored:<value>": report the start theme, then set the stored value back to <value>.
   const MODE = "__MODE__";
@@ -92,6 +93,26 @@
     if (MODE.startsWith("themeStored:")) {
       const rep = themeStored(PROBES, MODE.slice(12));
       await waitForFit();
+      sendWithNote(JSON.stringify(rep));
+      return;
+    }
+    if (MODE === "visuals") {
+      const s = await waitForFit();
+      const images = Array.from(document.images);
+      const end = Date.now() + 5000;
+      while (!images.every((i) => i.complete) && Date.now() < end) { await npLive.sleep(50); }
+      document.querySelector('input[name="q1"][value="tabs"]').click();
+      document.querySelector('input[name="q2"][value="after-apply"]').click();
+      // The panel is at most 80% of the session, so Send is below its edge: scroll to the end.
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      await npLive.sleep(300);
+      const rep = report(s);
+      rep.images = images.map((i) => i.naturalWidth);
+      rep.diagrams = Array.from(document.querySelectorAll(".diagram-block svg")).map(function (svg) {
+        const box = svg.getBoundingClientRect();
+        return [box.width, box.height];
+      });
+      rep.sendText = document.getElementById("send").textContent;
       sendWithNote(JSON.stringify(rep));
       return;
     }

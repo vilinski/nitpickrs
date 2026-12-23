@@ -30,7 +30,12 @@ pub(crate) fn collapse(s: &str) -> String {
 }
 
 /// Builds the document. `raw` has the address and the raw text of each block.
-pub(super) fn build(ops: Vec<Op>, raw: &[(String, String, Option<usize>)]) -> Document {
+/// Without `notes` the HTML has no marker button, no address and no `tabindex`.
+pub(super) fn build(
+    ops: Vec<Op>,
+    raw: &[(String, String, Option<usize>)],
+    notes: bool,
+) -> Document {
     let mut blocks: Vec<Block> = raw
         .iter()
         .map(|(at, text, heading)| Block {
@@ -45,6 +50,7 @@ pub(super) fn build(ops: Vec<Op>, raw: &[(String, String, Option<usize>)]) -> Do
         match op {
             Op::Html(s) => html.push_str(&s),
             Op::Notes(idx) => blocks[idx].notes_at = html.len(),
+            Op::Section { .. } if !notes => html.push_str("<section class=\"block\">"),
             Op::Section { heading } => {
                 let name = heading.map_or(String::new(), |h| blocks[h].text.clone());
                 section_open(&mut html, &name);
@@ -54,6 +60,10 @@ pub(super) fn build(ops: Vec<Op>, raw: &[(String, String, Option<usize>)]) -> Do
                 let _ = write!(html, "<{tag}");
                 if let Some(class) = class {
                     let _ = write!(html, " class=\"{class}\"");
+                }
+                if !notes {
+                    html.push('>');
+                    continue;
                 }
                 let _ = write!(html, " data-at=\"{}\"", escape(&block.at));
                 let quote: String = block.text.chars().take(QUOTE_CHARS).collect();

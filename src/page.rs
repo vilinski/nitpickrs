@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 
+use crate::markdown;
 use crate::question::{Choice, Question};
 
 /// The color theme of both pages: the switch, the base colors and the theme menu.
@@ -56,14 +57,11 @@ pub(crate) fn escape(s: &str) -> String {
 }
 
 // `write!` to a `String` cannot fail, so its result is dropped in this file.
-fn card(out: &mut String, c: &Choice, kind: &str, checked: bool) {
+/// Writes the card of an option. `diagrams` counts the diagrams of the page.
+fn card(out: &mut String, c: &Choice, input: &str, checked: bool, diagrams: &mut usize) {
     out.push_str("<label class=\"card\">");
     let checked = if checked { " checked" } else { "" };
-    let _ = write!(
-        out,
-        "<input type=\"{kind}\" name=\"q1\" value=\"{}\"{checked}>",
-        escape(&c.id)
-    );
+    let _ = write!(out, "<input {input} value=\"{}\"{checked}>", escape(&c.id));
     let _ = write!(out, "<span class=\"label\">{}", escape(&c.label));
     if c.recommended {
         out.push_str("<span class=\"badge\">Recommended</span>");
@@ -82,7 +80,42 @@ fn card(out: &mut String, c: &Choice, kind: &str, checked: bool) {
         }
         out.push_str("</ul>");
     }
+    if !c.pictures.is_empty() {
+        out.push_str("<span class=\"pictures\">");
+        for p in &c.pictures {
+            let _ = write!(
+                out,
+                "<img src=\"{}\" alt=\"{}\">",
+                escape(&p.address),
+                escape(&p.alt)
+            );
+        }
+        out.push_str("</span>");
+    }
+    if let Some(source) = &c.diagram {
+        out.push_str(&markdown::diagram_plain(source, diagrams));
+    }
     out.push_str("</label>\n");
+}
+
+/// Writes the context and the cards of a question. `name` is its key in the answer.
+fn question(out: &mut String, q: &Question, name: &str, diagrams: &mut usize) {
+    if !q.context.is_empty() {
+        let html = markdown::render_plain(&q.context, diagrams);
+        let _ = writeln!(out, "<div class=\"context\">{html}</div>");
+    }
+    let kind = if q.multi { "checkbox" } else { "radio" };
+    let input = format!("type=\"{kind}\" name=\"{name}\"");
+    // Multi select preselects every recommended option. Single select preselects only the first.
+    let first_recommended = q.options.iter().position(|c| c.recommended);
+    for (idx, c) in q.options.iter().enumerate() {
+        let checked = if q.multi {
+            c.recommended
+        } else {
+            first_recommended == Some(idx)
+        };
+        card(out, c, &input, checked, diagrams);
+    }
 }
 
 /// Builds a whole HTML document.
@@ -104,15 +137,18 @@ pub(crate) fn document(title: &str, css: &str, main: &str, js: &str) -> String {
     out
 }
 
-/// Renders the page for one question.
+/// Renders the page for the questions of a file.
+///
+/// The inputs of the questions have the names `q1`, `q2` and so on. With several questions
+/// each one is a section of its own.
 ///
 /// `timeout_secs` goes to the page as `data-timeout`: the page counts down from it, starts
 /// again at each typed change of the note, and sends the answer with `"timeout":true` at the
-/// end. `kept` is the JSON of the answer of the last round (`{"q1":[...],"note":"..."}`): the
+/// end. With several questions a selection starts it again too.
+/// `kept` is the JSON of the answer of the last round (`{"q1":[...],"note":"..."}`): the
 /// page fills it in again.
 #[must_use]
-pub fn render(q: &Question, timeout_secs: u64, kept: Option<&str>) -> String {
-    let kind = if q.multi { "checkbox" } else { "radio" };
+pub fn render(questions: &[Question], timeout_secs: u64, kept: Option<&str>) -> String {
     let mut out = format!("<main data-timeout=\"{timeout_secs}\"");
     if let Some(k) = kept {
         let _ = write!(out, " data-kept=\"{}\"", escape(k));
@@ -121,22 +157,30 @@ pub fn render(q: &Question, timeout_secs: u64, kept: Option<&str>) -> String {
     out.push_str(TIME_ICONS);
     let _ = writeln!(out, "<header class=\"hl\">{TIME}</header>");
     out.push_str(PAUSED);
-    let _ = writeln!(out, "<h1>{}</h1>", escape(&q.ask));
-    // Multi select preselects every recommended option. Single select preselects only the first.
-    let first_recommended = q.options.iter().position(|c| c.recommended);
-    for (idx, c) in q.options.iter().enumerate() {
-        let checked = if q.multi {
-            c.recommended
+    let mut diagrams = 0;
+    let count = questions.len();
+    for (n, q) in (1..).zip(questions) {
+        let ask = escape(&q.ask);
+        if count == 1 {
+            let _ = writeln!(out, "<h1>{ask}</h1>");
         } else {
-            first_recommended == Some(idx)
-        };
-        card(&mut out, c, kind, checked);
+            let _ = writeln!(
+                out,
+                "<section class=\"question\" aria-labelledby=\"ask{n}\">\n\
+                 <p class=\"step\">Question {n} of {count}</p>\n<h1 id=\"ask{n}\">{ask}</h1>"
+            );
+        }
+        question(&mut out, q, &format!("q{n}"), &mut diagrams);
+        if count > 1 {
+            out.push_str("</section>\n");
+        }
     }
     out.push_str("<label class=\"note\" for=\"note\">Note (optional)</label>\n");
     out.push_str("<textarea id=\"note\" rows=\"3\"></textarea>\n");
     out.push_str("<button id=\"send\" type=\"button\" disabled>Send</button>\n");
     out.push_str("<div id=\"err\" role=\"alert\"></div>\n</main>\n");
-    document(&q.ask, CSS, &out, JS)
+    let title = questions.first().map_or("", |q| &q.ask);
+    document(title, CSS, &out, JS)
 }
 
 #[cfg(test)]

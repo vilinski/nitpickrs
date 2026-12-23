@@ -230,8 +230,9 @@ function diagram(e) {
 // `diagram` adds the section "Flow" with a flowchart, as `diagram()` builds it.
 // `storage` is the object behind localStorage, "missing" (no localStorage), "throws" (each
 // access throws) or "full" (setItem throws). `kept` is the text of data-kept.
-// `ask` loads the ask page: the radios a and b, the note, Send and the time, with page.js.
-function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: withDiagram = false, storage = {}, tasks = false, kept = null, ask = false } = {}) {
+// `ask` loads the ask page: the options a and b, the note, Send and the time, with page.js.
+// `questions` maps the input name of each question of that page to its input type.
+function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: withDiagram = false, storage = {}, tasks = false, kept = null, ask = false, questions = { q1: "radio" } } = {}) {
   const doc = { activeElement: null, listeners: {}, parentNode: null };
   const e = (tag, attrs, kids) => make(doc, tag, attrs, kids);
   const para = (id, at, q, kids) => e("p", { id, "data-at": at, "data-q": q, tabindex: "0" }, kids);
@@ -286,15 +287,18 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
   const mainAttrs = { id: "review", "data-timeout": String(timeout) };
   if (idle !== null) { mainAttrs["data-idle"] = String(idle); }
   if (kept !== null) { mainAttrs["data-kept"] = kept; }
-  const radio = (v) => {
-    const i = Object.assign(e("input", { id: "q1-" + v, name: "q1" }), { type: "radio", value: v, checked: false });
-    return e("label", { class: "card" }, [i]);
+  // An input of a browser has the properties `name`, `type`, `value` and `checked`.
+  const option = (name, type, v) => {
+    const i = Object.assign(e("input", { id: `${name}-${v}`, name }), { name, type, value: v, checked: false });
+    return e("label", { id: `card-${name}-${v}`, class: "card" }, [i]);
   };
+  const cards = Object.entries(questions)
+    .flatMap(([name, type]) => ["a", "b"].map((v) => option(name, type, v)));
   const askMain = () => {
     const attrs = { "data-timeout": String(timeout) };
     if (kept !== null) { attrs["data-kept"] = kept; }
     return e("main", attrs, [
-      e("header", { class: "hl" }, [chip]), paused, radio("a"), radio("b"),
+      e("header", { class: "hl" }, [chip]), paused, ...cards,
       e("textarea", { id: "note" }), e("button", { id: "send" }), e("div", { id: "err" }),
     ]);
   };
@@ -1736,6 +1740,97 @@ test("ask: without a host there is no chip and no deadline", () => {
   const p = load({ ask: true, host: false, timeout: 3 });
   assert.equal(p.$("countdown").hidden, true);
   assert.equal(p.intervals.length, 0);
+});
+
+// ---- the ask page with several questions ----
+
+const SEVERAL = { q1: "radio", q2: "checkbox", q3: "radio" };
+
+// A click of the mouse on a card, as a browser does it: the press, the new state, then the
+// events `click` and `change`. A click on the selected radio fires no `change`.
+function pick(p, id) {
+  const input = p.$(id);
+  p.dispatch(p.$(`card-${id}`), "pointerdown");
+  const before = input.checked;
+  if (input.type === "radio") {
+    p.doc.querySelectorAll("input").forEach((i) => { if (i.name === input.name) { i.checked = i === input; } });
+  } else {
+    input.checked = !before;
+  }
+  p.dispatch(input, "click");
+  if (input.type === "checkbox" || !before) { p.dispatch(input, "change"); }
+}
+
+test("ask several: Send needs 1 selection or a note, and sends a list for each question", () => {
+  const p = load({ ask: true, questions: SEVERAL });
+  assert.equal(p.$("send").disabled, true);
+  p.type("only a note", "note");
+  assert.equal(p.$("send").disabled, false, "a note is enough");
+  p.type("  ", "note");
+  assert.equal(p.$("send").disabled, true, "a blank note is not enough");
+  pick(p, "q2-b");
+  pick(p, "q2-a");
+  assert.equal(p.$("send").disabled, false, "1 answered question is enough");
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{ q1: [], q2: ["a", "b"], q3: [] }]);
+});
+
+test("ask several: the button counts the answered questions, with 1 question it stays Send", () => {
+  const p = load({ ask: true, questions: SEVERAL });
+  assert.equal(p.text("send"), "Send (0 of 3 answered)");
+  pick(p, "q1-a");
+  assert.equal(p.text("send"), "Send (1 of 3 answered)");
+  pick(p, "q1-b");
+  assert.equal(p.text("send"), "Send (1 of 3 answered)", "the same question counts once");
+  pick(p, "q2-a");
+  pick(p, "q3-b");
+  assert.equal(p.text("send"), "Send (3 of 3 answered)");
+  pick(p, "q2-a");
+  assert.equal(p.text("send"), "Send (2 of 3 answered)");
+  const one = load({ ask: true });
+  const label = one.text("send");
+  pick(one, "q1-a");
+  assert.equal(one.text("send"), label, "page.js does not write the button of 1 question");
+});
+
+test("ask several: a selection starts the countdown again, with 1 question it does not", () => {
+  const p = load({ ask: true, timeout: 90, questions: SEVERAL });
+  for (const id of ["q1-a", "q2-b", "q2-b", "q1-a"]) {
+    p.advance(60000);
+    pick(p, id);
+    p.advance(500);
+    assert.equal(p.text("countdown-text"), "1:30 left", id);
+  }
+  p.advance(90000);
+  assert.deepEqual(p.submits(), [{ timeout: true, q1: [], q2: [], q3: [] }]);
+  const one = load({ ask: true, timeout: 90 });
+  one.advance(20000);
+  pick(one, "q1-a");
+  one.advance(500);
+  assert.equal(one.text("countdown-text"), "1:10 left");
+});
+
+test("ask several: a click on the selected card clears only its question", () => {
+  const p = load({ ask: true, questions: SEVERAL });
+  pick(p, "q1-a");
+  pick(p, "q3-a");
+  pick(p, "q1-a");
+  assert.equal(p.$("q1-a").checked, false);
+  assert.equal(p.$("q3-a").checked, true);
+  assert.equal(p.text("send"), "Send (1 of 3 answered)");
+  pick(p, "q3-a");
+  assert.equal(p.$("send").disabled, true);
+});
+
+test("ask several: the kept selections of all questions and the note are filled in again", () => {
+  const kept = JSON.stringify({ q1: ["b"], q2: ["a", "b"], q3: [], note: "kept text" });
+  const p = load({ ask: true, questions: SEVERAL, kept });
+  const checked = p.doc.querySelectorAll("input").filter((i) => i.checked).map((i) => i.id);
+  assert.deepEqual(checked, ["q1-b", "q2-a", "q2-b"]);
+  assert.equal(p.$("note").value, "kept text");
+  assert.equal(p.text("send"), "Send (2 of 3 answered)");
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{ q1: ["b"], q2: ["a", "b"], q3: [], note: "kept text" }]);
 });
 
 // ---- the button of a section, the name of the section, the icon ----

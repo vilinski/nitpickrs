@@ -2,9 +2,17 @@
 
 use super::*;
 
+/// Parses the answer of a page with 1 question.
+fn parse_submitted(value: &str) -> Result<Answer, AnswerError> {
+    parse_ask(value, 1).map(|s| match s.outcome {
+        Outcome::Answered { a } => a,
+        other => panic!("no answer: {other:?}"),
+    })
+}
+
 fn answer(note: Option<&str>) -> Answer {
     Answer {
-        q1: vec!["redis".into()],
+        selected: vec![vec!["redis".into()]],
         note: note.map(String::from),
     }
 }
@@ -97,14 +105,14 @@ fn timeout_json_with_notes() {
 #[test]
 fn parses_note() {
     let a = parse_submitted(r#"{"q1":["redis","pg"],"note":"x"}"#).unwrap();
-    assert_eq!(a.q1, vec!["redis", "pg"]);
+    assert_eq!(a.selected, [["redis", "pg"]]);
     assert_eq!(a.note.as_deref(), Some("x"));
 }
 
 #[test]
 fn empty_selection_is_valid() {
     let a = parse_submitted(r#"{"q1":[],"note":"just a note"}"#).unwrap();
-    assert_eq!(a.q1, [] as [String; 0]);
+    assert_eq!(a.selected, [[] as [String; 0]]);
 }
 
 #[test]
@@ -259,9 +267,9 @@ fn a_review_draft_keeps_nothing_when_done_blank_or_out_of_range() {
 
 #[test]
 fn ask_answer_parses_as_before() {
-    let s = parse_ask(r#"{"q1":["redis"],"note":"  "}"#).unwrap();
+    let s = parse_ask(r#"{"q1":["redis"],"note":"  "}"#, 1).unwrap();
     assert_eq!(s, Submit::done(Outcome::Answered { a: answer(None) }));
-    let s = parse_ask(r#"{"q1":["redis"],"note":"x","timeout":false}"#).unwrap();
+    let s = parse_ask(r#"{"q1":["redis"],"note":"x","timeout":false}"#, 1).unwrap();
     assert_eq!(
         s,
         Submit::done(Outcome::Answered {
@@ -272,7 +280,7 @@ fn ask_answer_parses_as_before() {
 
 #[test]
 fn ask_timeout_with_text_keeps_the_answer() {
-    let s = parse_ask(r#"{"timeout":true,"q1":["b"],"note":"half a thought"}"#).unwrap();
+    let s = parse_ask(r#"{"timeout":true,"q1":["b"],"note":"half a thought"}"#, 1).unwrap();
     assert_eq!(s.outcome, Outcome::Timeout { notes: vec![] });
     assert_eq!(s.outcome.exit_code(), 4);
     assert_eq!(
@@ -288,7 +296,7 @@ fn ask_timeout_without_text_keeps_nothing() {
         r#"{"timeout":true,"q1":[],"note":" \n "}"#,
     ] {
         assert_eq!(
-            parse_ask(v).unwrap(),
+            parse_ask(v, 1).unwrap(),
             Submit::done(Outcome::Timeout { notes: vec![] }),
             "{v}"
         );
@@ -303,7 +311,7 @@ fn ask_value_with_unknown_or_wrong_fields_is_rejected() {
         r#"{"timeout":true,"q1":[],"x":1}"#,
         "not json",
     ] {
-        assert!(parse_ask(v).is_err(), "{v}");
+        assert!(parse_ask(v, 1).is_err(), "{v}");
     }
 }
 
@@ -318,4 +326,33 @@ fn cancel_can_restore_the_original_text_after_an_edit_times_out() {
         result.outcome.to_json().unwrap(),
         r#"{"status":"timeout","notes":[{"at":"p1","note":"edited"}]}"#
     );
+}
+
+#[test]
+fn an_answer_has_a_list_for_each_question() {
+    let s = parse_ask(r#"{"q2":[],"note":"n","q1":["a","b"]}"#, 2).unwrap();
+    assert_eq!(
+        s.outcome.to_json().unwrap(),
+        r#"{"status":"answered","a":{"q1":["a","b"],"q2":[],"note":"n"}}"#
+    );
+    for bad in [
+        r#"{"q1":["a"]}"#,
+        r#"{"q1":["a"],"q3":["b"]}"#,
+        r#"{"q1":["a"],"q2":[],"q3":[]}"#,
+        r#"{"q1":["a"],"q2":"b"}"#,
+    ] {
+        assert!(parse_ask(bad, 2).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn the_end_of_the_time_keeps_all_questions() {
+    let s = parse_ask(r#"{"timeout":true,"q1":["b"],"q2":["c"],"note":"x"}"#, 2).unwrap();
+    assert_eq!(
+        s.kept.as_deref(),
+        Some(r#"{"note":"x","q1":["b"],"q2":["c"]}"#)
+    );
+    // A selection alone does not open the page again, as with 1 question.
+    let s = parse_ask(r#"{"timeout":true,"q1":["b"],"q2":["c"]}"#, 2).unwrap();
+    assert_eq!(s.kept, None);
 }

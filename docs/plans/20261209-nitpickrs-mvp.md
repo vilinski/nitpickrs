@@ -142,7 +142,7 @@ ask: Which store for sessions?
 Plan review takes a plain `.md` file. Diagrams use fenced ` ```mermaid ` blocks.
 
 Ask syntax (decided in step 3, R-1):
-- One question per file.
+- A file has 1 to 9 questions. Each starts with its own frontmatter (askrich).
 - Frontmatter between two `---` lines, only `key: value` lines.
   `ask:` (required) is the question. `multi: true` allows more than one option (default `false`).
 - An option is a line that starts with `- ` at column 0: `- Label` or `- Label | subtitle`.
@@ -151,6 +151,46 @@ Ask syntax (decided in step 3, R-1):
 - The option id is the slug of the label: Unicode letters and digits in lowercase (so `Ревью плана` gives `ревью-плана`), other runs become `-`.
   A label without any letter or digit, such as `!!!`, is an error.
 - Every page has a free note field.
+
+Context, diagrams, pictures and several questions (askrich):
+````markdown
+---
+ask: How does the user move between the pages?
+---
+The settings have **4 pages** today.
+
+- *Sidebar | the list stays visible
+  + room for more pages
+  ![The sidebar on the left](sidebar.png)
+- Tabs
+  ```mermaid
+  flowchart LR
+    General --> Colors
+  ```
+---
+ask: When does a change become active?
+multi: true
+---
+- *At once
+- After Apply
+````
+- The context is the markdown between the frontmatter and the first option.
+  It uses the renderer of `review`, without note buttons and block addresses.
+  A list in it starts with `* `, and a rule is `***`. An image in it shows only its text.
+- A line inside a code fence never starts an option or a question.
+- After the first option, only options, their indented lines and the next question are valid.
+  Other text is an error with its line number.
+- `![text](path)` below an option is a picture. The path starts at the folder of the question file.
+  The page embeds the file as a `data:` address, so it stays 1 file without external resources.
+  PNG, JPEG, WebP and GIF are valid, and the content of the file decides, not its name.
+  SVG is not valid because it can hold active content. A web address is not valid.
+- A `mermaid` fence below an option is its diagram.
+  A diagram that does not render shows as a code block.
+- Limits: 3 pictures and 1 diagram for an option, 2 MiB for a picture, 8 MiB for all pictures of a page, 9 questions in a file.
+  A file above a limit is an error with exit code 1.
+- A page with several questions has 1 note and 1 Send button. Send shows how many questions have an answer.
+  Selecting an option restarts the countdown there. With 1 question, only typing restarts it.
+- Sliders and charts stay out. An option with a picture or a diagram covers the need without a new input type.
 
 Ask page behaviour (R-3):
 - The recommended option is selected when the page opens.
@@ -169,6 +209,11 @@ Ask page behaviour (R-3):
 {"status":"answered","a":{"q1":["redis"],"note":"only prod"}}
 {"status":"reviewed","notes":[{"at":"h2:Rollout/p3","quote":"switch DNS","note":"who owns this?"},
                               {"at":"diagram1/node:Cache","note":"missing TTL"}]}
+```
+With several questions, `a` has 1 key for each question, in the order of the file.
+A question without an answer has an empty list. There is 1 `note` for the page.
+```json
+{"status":"answered","a":{"q1":["sidebar"],"q2":["at-once","after-apply"],"q3":[],"note":"keep it small"}}
 ```
 Locators are stable block ids (nearest heading plus block kind and number), not CSS paths.
 
@@ -198,8 +243,8 @@ Block addresses (`at`, R-10):
 - A block quote is one block with everything in it. Paragraphs in a list item belong to the item.
   Nested list items, and code blocks and tables in a list item, are blocks of their own.
 
-Ask output (R-1): `q1` is the key of the one question; `note` is left out when empty.
-An answer with only a note has an empty `q1`, for example `{"q1":[],"note":"..."}` (R-3).
+Ask output (R-1): `q1`, `q2` and so on are the keys of the questions in file order; `note` is left out when empty.
+An answer with only a note has an empty list for each question, for example `{"q1":[],"note":"..."}` (R-3).
 ```json
 {"status":"answered","a":{"q1":["redis"],"note":"only prod"}}
 {"status":"dismissed"}

@@ -169,6 +169,30 @@ fn http_ask_prints_the_same_json_as_the_terminal() {
 }
 
 #[test]
+fn http_ask_returns_several_answers() {
+    let page = Page::open("ask", "ask-visuals.md");
+    let (status, html) = page.send("GET", "", "");
+    assert_eq!(status, 200);
+    for part in [
+        "<div class=\"context\">",
+        "diagram-block",
+        "src=\"data:image/png;base64,",
+        "name=\"q1\"",
+        "name=\"q2\"",
+    ] {
+        assert!(html.contains(part), "the page has no {part}");
+    }
+    let value = r#"{"q1":["tabs"],"q2":["at-once","undo-for-10-seconds"],"note":"both"}"#;
+    assert_eq!(page.send("POST", "submit", value).0, 200);
+    let (code, stdout, stderr) = page.end();
+    assert_eq!(
+        stdout,
+        format!("{{\"status\":\"answered\",\"a\":{value}}}\n")
+    );
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+}
+
+#[test]
 fn http_review_returns_the_posted_notes() {
     let page = Page::open("review", "review.md");
     let notes = r#"[{"at":"h2:Rollout/p1","quote":"DNS","note":"who owns this?"}]"#;

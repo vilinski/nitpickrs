@@ -12,6 +12,7 @@ fn run(svg: &str) -> String {
         svg,
         &Marks {
             number: 3,
+            notes: true,
             edges: &edges,
             nodes: &[],
         },
@@ -118,6 +119,7 @@ fn groups_the_shape_and_the_text_of_a_diamond_and_a_circle_node() {
         svg,
         &Marks {
             number: 1,
+            notes: true,
             edges: &edges,
             nodes: &nodes,
         },
@@ -157,6 +159,7 @@ fn a_node_without_an_address_gets_no_group() {
         "<svg><circle cx=\"5\" cy=\"5\" r=\"5\"/></svg>",
         &Marks {
             number: 1,
+            notes: true,
             edges: &[],
             nodes: &nodes,
         },

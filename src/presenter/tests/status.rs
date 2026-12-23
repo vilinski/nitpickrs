@@ -186,7 +186,7 @@ fn flow_results(status_fails: bool) -> Vec<(crate::answer::Outcome, u8)> {
     let render = |_: Option<&str>| "<html>".to_string();
     let root = Root::new("flowask");
     let f = FakeRunner::new(dismissed_queue(status_fails));
-    let asked = ask(&mut presenter(&f, &root), render, Duration::ZERO).unwrap();
+    let asked = ask(&mut presenter(&f, &root), render, 1, Duration::ZERO).unwrap();
     assert_eq!(f.calls.borrow().len(), 5);
 
     let root = Root::new("flowreview");
