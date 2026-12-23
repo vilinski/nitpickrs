@@ -92,7 +92,7 @@ pub fn render_plain(source: &str, number: usize) -> Result<Rendered, DiagramErro
 /// stay, and the cleaner writes them into the SVG (see [`colors`]).
 /// Without a `block` the SVG has no addresses.
 fn draw(source: &str, block: Option<&str>, number: usize) -> Result<Rendered, DiagramError> {
-    let notes = block.is_some();
+    let with_notes = block.is_some();
     let block = block.unwrap_or_default();
     let parsed = parse_mermaid(source).map_err(|e| DiagramError::Parse(e.to_string()))?;
     let mut graph = parsed.graph;
@@ -132,7 +132,7 @@ fn draw(source: &str, block: Option<&str>, number: usize) -> Result<Rendered, Di
         }
     }
     if matches!(graph.kind, DiagramKind::Timeline | DiagramKind::Gantt) {
-        return schedule::render(graph, block, notes, number);
+        return schedule::render(graph, block, with_notes, number);
     }
     let theme = theme::theme(graph.kind);
     let config = theme::layout();
@@ -147,7 +147,7 @@ fn draw(source: &str, block: Option<&str>, number: usize) -> Result<Rendered, Di
         &svg,
         &Marks {
             number,
-            notes,
+            notes: with_notes,
             edges: &marks,
             nodes: &nodes,
         },
