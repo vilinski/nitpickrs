@@ -3,9 +3,11 @@ name = "cm/askrich-02"
 author = "CM"
 created = "2026-12-22T23:11:36Z"
 base = "3ff3261633a3dd26848e487d67217dc7dfccb21f"
-status = "open"
-head = "3ff3261633a3dd26848e487d67217dc7dfccb21f"
+status = "merged"
+head = "a688d47bf46c4106beb8592636210af71cf18d1c"
 ready_head = "a688d47bf46c4106beb8592636210af71cf18d1c"
+merged_as = "eb5068bb8a6f994ceeaaed4fb2541436cfdd5fc5"
+merged_by = "CM <cm@localhost>"
 external_id = "askrich#02"
 
 [[revisions]]
