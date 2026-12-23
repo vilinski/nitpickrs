@@ -84,6 +84,7 @@ For example, `C++ / Rust!` becomes `c-rust`.
 Markdown between the frontmatter and the first option is the context of the question.
 The page shows it above the options: paragraphs, headings, tables, code and Mermaid diagrams.
 A list in the context starts with `* `, because `- ` at column 0 starts an option.
+Write a horizontal rule as `***`, because `---` starts a question.
 
 An option can have pictures and a diagram below it, indented as the pros and cons.
 

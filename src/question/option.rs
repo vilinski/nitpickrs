@@ -81,7 +81,9 @@ fn parse_detail(
                 format!("an option can have at most {MAX_PICTURES} pictures"),
             ));
         }
-        let picture = pictures.load(text).map_err(|e| ParseError::new(no, e))?;
+        let picture = pictures
+            .load(text)
+            .map_err(|e| ParseError::new(no, e.to_string()))?;
         option.pictures.push(picture);
     } else {
         return Err(ParseError::new(
@@ -120,6 +122,10 @@ fn parse_diagram(option: &mut Choice, lines: &[Line<'_>]) -> Result<usize, Parse
         if fence::closes(line.text, mark, len) {
             option.diagram = Some(source);
             return Ok(i);
+        }
+        // The next diagram opens here, so this one has no closing line.
+        if fence::opening(line.text).is_some_and(|(_, _, info)| is_mermaid(info)) {
+            break;
         }
         source.push_str(unindent(line.text, indent));
         source.push('\n');

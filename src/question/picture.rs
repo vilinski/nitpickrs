@@ -22,6 +22,28 @@ pub struct Picture {
     pub address: String,
 }
 
+/// A picture line that is not valid.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum PictureError {
+    #[error("a picture must be `![text](path)`")]
+    Syntax,
+    #[error("a picture must be a file, not the address `{0}`")]
+    Address(String),
+    #[error("cannot read the picture `{path}`: {source}")]
+    Read {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("the picture `{0}` is not a file")]
+    NoFile(String),
+    #[error("the picture `{0}` is not PNG, JPEG, WebP or GIF")]
+    Format(String),
+    #[error("the picture `{0}` is larger than 2 MiB")]
+    TooLarge(String),
+    #[error("the pictures of the page are larger than 8 MiB together")]
+    PageTooLarge,
+}
+
 /// Reads the pictures of a page and counts their size.
 pub(super) struct Loader<'a> {
     /// The folder at which a relative path starts.
@@ -36,34 +58,34 @@ impl<'a> Loader<'a> {
     }
 
     /// Reads the picture of a line `![text](path)`. The error is the message for that line.
-    pub(super) fn load(&mut self, line: &str) -> Result<Picture, String> {
+    pub(super) fn load(&mut self, line: &str) -> Result<Picture, PictureError> {
         let (alt, path) = line
             .strip_prefix("![")
             .and_then(|l| l.strip_suffix(')'))
             .and_then(|l| l.split_once("]("))
             .map(|(alt, path)| (alt.trim(), path.trim()))
             .filter(|(_, path)| !path.is_empty())
-            .ok_or("a picture must be `![text](path)`")?;
+            .ok_or(PictureError::Syntax)?;
         if is_address(path) {
-            return Err(format!(
-                "a picture must be a file, not the address `{path}`"
-            ));
+            return Err(PictureError::Address(path.to_owned()));
         }
         let data = self.read(path)?;
-        let format = format(&data)
-            .ok_or_else(|| format!("the picture `{path}` is not PNG, JPEG, WebP or GIF"))?;
+        let format = format(&data).ok_or_else(|| PictureError::Format(path.to_owned()))?;
         Ok(Picture {
             alt: alt.to_owned(),
             address: format!("data:image/{format};base64,{}", base64(&data)),
         })
     }
 
-    fn read(&mut self, path: &str) -> Result<Vec<u8>, String> {
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, PictureError> {
         let file: PathBuf = self.dir.join(path);
-        let cannot = |e: std::io::Error| format!("cannot read the picture `{path}`: {e}");
+        let cannot = |source| PictureError::Read {
+            path: path.to_owned(),
+            source,
+        };
         // The check comes before the open: the open of a pipe waits for a writer.
         if !std::fs::metadata(&file).map_err(cannot)?.is_file() {
-            return Err(format!("the picture `{path}` is not a file"));
+            return Err(PictureError::NoFile(path.to_owned()));
         }
         let mut data = Vec::new();
         File::open(&file)
@@ -73,11 +95,11 @@ impl<'a> Loader<'a> {
             .map_err(cannot)?;
         let size = data.len() as u64;
         if size > MAX_FILE {
-            return Err(format!("the picture `{path}` is larger than 2 MiB"));
+            return Err(PictureError::TooLarge(path.to_owned()));
         }
         self.total += size;
         if self.total > MAX_PAGE {
-            return Err("the pictures of the page are larger than 8 MiB together".to_owned());
+            return Err(PictureError::PageTooLarge);
         }
         Ok(data)
     }
@@ -162,11 +184,11 @@ mod tests {
         let mut loader = Loader::new(Path::new("."));
         for line in ["![a]", "![a]()", "![a](x.png) more", "![a](x.png"] {
             let e = loader.load(line).unwrap_err();
-            assert_eq!(e, "a picture must be `![text](path)`", "{line}");
+            assert_eq!(e.to_string(), "a picture must be `![text](path)`", "{line}");
         }
         for path in ["https://x.y/a.png", "//x.y/a.png", "DATA:image/png;base64,"] {
             let e = loader.load(&format!("![a]({path})")).unwrap_err();
-            assert!(e.contains("not the address"), "{e}");
+            assert!(e.to_string().contains("not the address"), "{e}");
         }
     }
 }

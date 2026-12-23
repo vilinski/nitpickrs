@@ -157,6 +157,13 @@ pub fn parse_in(src: &str, dir: &Path) -> Result<Vec<Question>, ParseError> {
         let (ask, multi) = parse_frontmatter(&lines[start + 1..end], end_line)?;
         let body = &lines[end + 1..];
         let count = context_lines(src, body)?;
+        if let Some(rule) = body.get(count).filter(|l| l.text == RULE) {
+            return Err(ParseError::new(
+                rule.no,
+                "at least one option is required before this `---` \
+                 (write a rule in the context as `***`)",
+            ));
+        }
         let (options, used) = parse_options(&body[count..], end_line, &mut pictures)?;
         questions.push(Question {
             ask,

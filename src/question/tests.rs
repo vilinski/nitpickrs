@@ -197,7 +197,7 @@ fn error_stray_body_text() {
 }
 
 #[test]
-fn error_pro_before_option() {
+fn an_indented_line_before_the_first_option_is_context() {
     let q = parse("---\nask: x\n---\n  + early\n- A\n").unwrap();
     assert_eq!(q.context, "  + early\n");
     assert_eq!(q.options.len(), 1);
@@ -284,4 +284,21 @@ fn several_questions_have_their_own_ids_and_lines() {
     assert_eq!(e.to_string(), "line 7: at least one option is required");
     let e = super::parse("---\nask: x\n---\n- A\n---\n").unwrap_err();
     assert_eq!(e.line, 5);
+}
+
+#[test]
+fn error_rule_in_the_context_names_the_rule() {
+    let e = err("---\nask: x\n---\nText.\n\n---\n\n- A\n");
+    assert_eq!(e.line, 6);
+    assert!(e.message.contains("`***`"), "{e}");
+    let q = parse("---\nask: x\n---\nText.\n\n***\n\n- A\n").unwrap();
+    assert_eq!(q.context, "Text.\n\n***\n\n");
+}
+
+#[test]
+fn error_open_diagram_before_another_diagram() {
+    let e =
+        err("---\nask: x\n---\n- A\n  ```mermaid\n  a-->b\n- B\n  ```mermaid\n  c-->d\n  ```\n");
+    assert_eq!(e.line, 5);
+    assert_eq!(e.message, "the code fence is not closed");
 }

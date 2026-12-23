@@ -176,7 +176,7 @@ multi: true
 ````
 - The context is the markdown between the frontmatter and the first option.
   It uses the renderer of `review`, without note buttons and block addresses.
-  A list in it starts with `* `. An image in it shows only its text.
+  A list in it starts with `* `, and a rule is `***`. An image in it shows only its text.
 - A line inside a code fence never starts an option or a question.
 - After the first option, only options, their indented lines and the next question are valid.
   Other text is an error with its line number.
@@ -243,8 +243,8 @@ Block addresses (`at`, R-10):
 - A block quote is one block with everything in it. Paragraphs in a list item belong to the item.
   Nested list items, and code blocks and tables in a list item, are blocks of their own.
 
-Ask output (R-1): `q1` is the key of the one question; `note` is left out when empty.
-An answer with only a note has an empty `q1`, for example `{"q1":[],"note":"..."}` (R-3).
+Ask output (R-1): `q1`, `q2` and so on are the keys of the questions in file order; `note` is left out when empty.
+An answer with only a note has an empty list for each question, for example `{"q1":[],"note":"..."}` (R-3).
 ```json
 {"status":"answered","a":{"q1":["redis"],"note":"only prod"}}
 {"status":"dismissed"}
