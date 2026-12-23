@@ -1,9 +1,0 @@
-sequenceDiagram
-    participant Agent
-    participant Nitpick as nitpickrs
-    participant Term as agterm
-    Agent->>Nitpick: review plan.md
-    Nitpick->>Term: open overlay
-    Term-->>Nitpick: notes JSON
-    Nitpick-->>Agent: notes line
-    Agent->>Nitpick: review again
