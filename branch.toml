@@ -5,4 +5,12 @@ created = "2026-12-23T16:19:02Z"
 base = "eb5068bb8a6f994ceeaaed4fb2541436cfdd5fc5"
 status = "open"
 head = "eb5068bb8a6f994ceeaaed4fb2541436cfdd5fc5"
+ready_head = "df0b05e33b62df129afc4aa07b53482be4317bda"
 external_id = "askrich#03"
+
+[[revisions]]
+n = 1
+head = "df0b05e33b62df129afc4aa07b53482be4317bda"
+base = "eb5068bb8a6f994ceeaaed4fb2541436cfdd5fc5"
+time = "2026-12-23T16:22:06Z"
+desc = "c4adab01db1d0054"
