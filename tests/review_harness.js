@@ -220,7 +220,7 @@ function diagram(e) {
     e("button", { id: "mk4", class: "block-marker", type: "button" }),
     e("div", { id: "dg", class: "code-block diagram-block", "data-at": D, "data-q": "flowchart TD A[Plan] -->|notes| B[Fix]", tabindex: "0" },
       [e("span", { id: "lang", class: "diagram-lang" }, ["mermaid"]), svg]),
-    e("aside", { id: "dg-earlier", class: "earlier" }, [e("span", { id: "dg-earlier-q" }, ["Plan"])]),
+    e("details", { id: "dg-discussion" }, [e("span", { id: "dg-discussion-q" }, ["Plan"])]),
     e("p", { id: "after", "data-at": "h2:Flow/p1", "data-q": "After.", tabindex: "0" }, ["After."]),
   ]);
 }
@@ -237,7 +237,7 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
   const e = (tag, attrs, kids) => make(doc, tag, attrs, kids);
   const para = (id, at, q, kids) => e("p", { id, "data-at": at, "data-q": q, tabindex: "0" }, kids);
   const link = e("a", { id: "link", href: "https://example.com" }, ["a link"]);
-  const earlier = e("aside", { class: "earlier", id: "earlier" }, [e("span", { id: "earlier-q" }, ["old quote"])]);
+  const discussion = e("details", { id: "discussion" }, [e("span", { id: "discussion-q" }, ["old quote"])]);
   const li2 = e("li", { id: "li2", "data-at": "h2:A/li2", "data-q": "Child item", tabindex: "0" }, ["Child item"]);
   const nested = e("ul", { id: "nested" }, [li2]);
   const li1 = e("li", { id: "li1", "data-at": "h2:A/li1", "data-q": "Parent item", tabindex: "0" },
@@ -261,7 +261,7 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
     marker("mk"), heading,
     para("p1", "h2:A/p1", "First paragraph.", ["First ", link, " paragraph."]),
     para("p2", "h2:A/p2", "Second paragraph.", ["Second paragraph."]),
-    e("ul", { id: "outer" }, [li1]), ...taskList, wrap, empty, earlier,
+    e("ul", { id: "outer" }, [li1]), ...taskList, wrap, empty, discussion,
   ]);
   const sec2 = e("section", { id: "sec2", class: "block" }, [
     marker("mk2"), para("p3", "p1", "Intro text.", ["Intro text."]),
@@ -541,9 +541,9 @@ test("a click clears an old selection before the timer runs", () => {
   assert.equal(p.$("p2").nextSibling, p.$("card"));
 });
 
-test("a click on a link, in the card or in an earlier note opens nothing", () => {
+test("a click on a link, in the card or in a discussion opens nothing", () => {
   const p = load();
-  for (const el of [p.$("link"), p.$("earlier"), p.$("earlier-q"), p.$("doc")]) { p.click(el); }
+  for (const el of [p.$("link"), p.$("discussion"), p.$("discussion-q"), p.$("doc")]) { p.click(el); }
   assert.equal(p.$("card").hidden, true);
   p.click(p.$("p1"));
   p.type("keep");
@@ -554,9 +554,9 @@ test("a click on a link, in the card or in an earlier note opens nothing", () =>
   assert.equal(p.queue().length, 0);
 });
 
-test("a selection that starts in an earlier note opens nothing", () => {
+test("a selection that starts in a discussion opens nothing", () => {
   const p = load();
-  p.select("old", p.$("earlier-q").childNodes[0]);
+  p.select("old", p.$("discussion-q").childNodes[0]);
   p.click(p.$("p1"));
   assert.equal(p.$("card").hidden, true);
 });
@@ -1075,9 +1075,9 @@ test("a started note that goes into the queue by opening another card sets the m
   assert.ok(noted(p, "tr2"), "the table row too");
 });
 
-test("an earlier note does not set the marker", () => {
+test("a discussion does not set the marker", () => {
   const p = load();
-  assert.ok(!noted(p, "earlier"));
+  assert.ok(!noted(p, "discussion"));
   assert.ok(!noted(p, "p1"));
 });
 
@@ -2064,9 +2064,9 @@ test("diagram: the free area and the section button give a note on the whole dia
   assert.deepEqual(p.submits()[0].notes, [{ at: FLOW, quote: "flowchart TD A[Plan] -->|notes| B[Fix]", note: "whole" }]);
 });
 
-test("diagram: an earlier note opens nothing and gives no dot", () => {
+test("diagram: a discussion opens nothing and gives no dot", () => {
   const p = load({ diagram: true });
-  p.click(p.$("dg-earlier-q"));
+  p.click(p.$("dg-discussion-q"));
   assert.equal(p.$("card").hidden, true);
   assert.equal(dots(p).length, 0);
 });

@@ -12,6 +12,7 @@ The agent opens a dialog in the terminal overlay and gets your response as one l
 - [Review a plan](#review-a-plan) with `nitpickrs review`.
   Attach notes to Markdown blocks or selected text.
   You can also comment on nodes and edges in Mermaid diagrams.
+- [Clean the plan](#keep-the-discussion-in-the-plan) with `nitpickrs clean` after the last review.
 
 In this example, you ask who will monitor the rollout and suggest a 24-hour session limit on the Redis node.
 
@@ -20,7 +21,8 @@ In this example, you ask who will monitor the rollout and suggest a 24-hour sess
 ## Requirements
 
 - The terminal [agterm](https://github.com/umputun/agterm) or ngterm. The program uses the overlay of the session that it runs in.
-  With `--http` it needs no terminal.
+  Use `--http` for `ask` or `review` outside a terminal.
+  The `clean` command needs no terminal.
 - The Rust toolchain, for the installation.
 
 ## Install
@@ -28,7 +30,8 @@ In this example, you ask who will monitor the rollout and suggest a 24-hour sess
 ```sh
 cargo install \
   --git https://github.com/vilinski/nitpickrs \
-  --tag v0.3.1
+  --tag v0.4.0 \
+  --locked
 ```
 
 For Claude Code and Codex there is a skill, the plugin `nitpickrs` of the marketplace [vilinski/skills](https://github.com/vilinski/skills):
@@ -184,7 +187,6 @@ Give a task an explicit ID to keep its address when you reorder tasks.
 |---|---|---|
 | `--timeout SECS` | 600 | The countdown in seconds. The page sends your notes shortly before it ends |
 | `--idle SECS` | 240 | The page sends your notes and closes after this time without input |
-| `--notes FILE` | | The output of an earlier run. The page shows its notes read-only, and the new output has only new notes |
 
 `nitpickrs ask` has `--timeout SECS` with a default of 90 seconds.
 
@@ -201,10 +203,65 @@ Choose Yes to start a new round.
 If you choose No or do not respond, the command returns `timeout`.
 The review result includes your notes.
 
+## Keep the discussion in the plan
+
+Each review returns only the new notes.
+The agent edits the Markdown file between reviews.
+The review page never writes to the file.
+
+Put each discussion after the relevant paragraph, list, table or diagram.
+Leave a blank line before and after each discussion.
+Start the markers and the quote lines in column 1.
+Use one line per message.
+Keep the icons and translate the names if necessary.
+
+```markdown
+Keep logs for ~~7 days~~<!-- nitpickrs:delete --> 3 days.
+
+<!-- nitpickrs:resolved -->
+> 💬 You · Keep logs for 3 days.
+>
+> 🤖 Agent · I changed the retention period.
+<!-- /nitpickrs -->
+
+Keep backups for 30 days.
+
+<!-- nitpickrs:open -->
+> 💬 You · How much space will the backups need?
+<!-- /nitpickrs -->
+```
+
+- **🟠 Open** shows the discussion in full.
+  When the agent answers the question or makes the change, it changes `open` to `resolved`.
+- **🟢 Resolved** shows one line.
+  Click the summary to expand or collapse a discussion.
+  This changes only the view.
+- **Preview** shows the final plan without discussions and marked deletions.
+  Clear the checkbox or press Escape to return to the same notes and draft.
+
+To replace words, put `<!-- nitpickrs:delete -->` immediately after the old words in double tildes.
+Keep the deletion on one line.
+Put a space and the new words after the marker.
+The example gives `Keep logs for 3 days.`
+Cleanup also removes the space between the old and new words.
+If a marked deletion fills a list item, heading or text line, cleanup removes that line.
+Ordinary quotes, author strikethroughs and code examples stay in the plan.
+
+After you accept the plan and the agent resolves all discussions, run this command.
+
+```sh
+nitpickrs clean plan.md
+```
+
+The command replaces the file in place and prints `{"status":"cleaned"}`.
+An open discussion or an invalid review mark stops cleanup and leaves the file intact.
+The command accepts regular files only.
+Save a copy before cleanup if you need the history.
+
 ## Show the page without a terminal
 
 `--http` is for a program that shows the page itself, for example a plugin of an agent app.
-Both commands have this option.
+`ask` and `review` have this option.
 
 ```sh
 nitpickrs ask question.md --http
@@ -239,6 +296,7 @@ The JSON on stdout and the exit codes stay the same.
 | Exit code | Status | Meaning |
 |---|---|---|
 | 0 | `answered`, `reviewed` | You sent an answer or your notes |
+| 0 | `cleaned` | The plan has no review marks left |
 | 2 | `dismissed` | You closed the page |
 | 4 | `timeout` | No answer in time. `review` adds the notes that you wrote until then |
 | 3 | | No session of agterm or ngterm, or with `--http` the server cannot start. The message is on stderr |

@@ -1,14 +1,12 @@
-//! Tables: each row is a block, and the notes of all rows go after the table.
+//! Tables: each row is a block.
 
 use super::Renderer;
-use super::output::Op;
 
 impl Renderer {
     pub(super) fn start_row(&mut self) {
         self.cell = 0;
         if self.quote_depth == 0 {
-            let idx = self.start_block("tr", "tr", None);
-            self.table_rows.push(idx);
+            self.start_block("tr", "tr", None);
         } else {
             self.html("<tr>");
         }
@@ -29,10 +27,6 @@ impl Renderer {
         }
         self.in_body = false;
         self.html("</table></div>");
-        // The notes of a row go after the table.
-        for idx in std::mem::take(&mut self.table_rows) {
-            self.ops.push(Op::Notes(idx));
-        }
         self.plain(" ");
     }
 }

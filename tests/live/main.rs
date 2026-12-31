@@ -8,7 +8,7 @@
 //! `tests/fit_harness.js` covers other values.
 //!
 //! This file holds the `ask` tests and the status test of both commands. `review.rs` holds the
-//! `review` tests (notes, deadline, idle end, Escape, earlier notes). `review_notes.rs` holds the
+//! `review` tests (notes, deadline, idle end, Escape, discussions). `review_notes.rs` holds the
 //! tests of the blocks and of editing notes. `review_diagram.rs` holds the tests of notes on a
 //! Mermaid diagram. `theme.rs` holds the tests of the theme menu of both pages. `visuals.rs` holds
 //! the test of `ask` with a context, diagrams, pictures and 2 questions. `harness.rs` is the guard.

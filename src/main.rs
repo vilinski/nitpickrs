@@ -8,7 +8,9 @@ use clap::{Parser, Subcommand};
 use nitpickrs::answer::Outcome;
 use nitpickrs::flow::{self, FlowError};
 use nitpickrs::presenter::{self, HttpPresenter, TerminalPresenter};
-use nitpickrs::{earlier, markdown, page, question, review};
+use nitpickrs::{markdown::discussion, page, question, review};
+
+mod clean;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const NO_TERMINAL: &str =
@@ -26,6 +28,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Remove resolved discussions and marked deletions from the plan in place.
+    /// Open discussions stop cleanup. The result is one line of JSON.
+    Clean {
+        /// The Markdown file
+        file: PathBuf,
+    },
     /// Show a question page in the terminal overlay and print the answer as JSON
     Ask {
         /// The question file
@@ -59,10 +67,6 @@ enum Cmd {
         /// its notes. A draft gives you 30 seconds to reopen the page.
         #[arg(long, default_value_t = 240, value_parser = clap::value_parser!(u64).range(1..))]
         idle: u64,
-        /// The JSON output of an earlier `review` run; its notes are shown read-only
-        /// and are not in the new output
-        #[arg(long)]
-        notes: Option<PathBuf>,
         /// Serve the page on 127.0.0.1 instead of the terminal overlay. Needs no terminal
         /// session. The line `nitpickrs: page <url>` on stderr has the address. Open it in only
         /// 1 place at a time. Send, Escape or the end of the time on the open page ends the
@@ -80,6 +84,10 @@ struct Failure {
 }
 
 impl Failure {
+    fn file(file: &Path, error: impl std::fmt::Display) -> Self {
+        Self::new(format!("nitpickrs: {}: {error}", file.display()), 1)
+    }
+
     fn new(message: String, code: u8) -> Self {
         Self { message, code }
     }
@@ -137,26 +145,22 @@ fn read_input(file: &Path) -> Result<String, Failure> {
 
 fn run(cmd: Cmd) -> Result<Outcome, Failure> {
     match cmd {
+        Cmd::Clean { file } => {
+            clean::run(&file).map_err(|e| Failure::file(&file, e))?;
+            Ok(Outcome::Cleaned)
+        }
         Cmd::Review {
             file,
             timeout,
             idle,
-            notes,
             http,
         } => {
             let src = read_input(&file)?;
-            let earlier_notes = match &notes {
-                Some(path) => earlier::parse(&read_input(path)?)
-                    .map_err(|e| Failure::new(format!("nitpickrs: {}: {e}", path.display()), 1))?,
-                None => Vec::new(),
-            };
-            let doc = markdown::render(&src);
-            let placed = earlier::place(&doc, earlier_notes);
+            let plan = discussion::review(&src).map_err(|e| Failure::file(&file, e))?;
             let title = file
                 .file_name()
                 .map_or_else(|| file.to_string_lossy(), |n| n.to_string_lossy());
-            let render =
-                |kept: Option<&str>| review::render(&title, &doc, &placed, timeout, idle, kept);
+            let render = |kept: Option<&str>| review::render(&title, &plan, timeout, idle, kept);
             Ok(if http {
                 flow::review(&mut HttpPresenter::new(), render, POLL_INTERVAL)
             } else {
@@ -170,8 +174,7 @@ fn run(cmd: Cmd) -> Result<Outcome, Failure> {
         } => {
             let src = read_input(&file)?;
             let dir = file.parent().unwrap_or(Path::new(""));
-            let questions = question::parse_in(&src, dir)
-                .map_err(|e| Failure::new(format!("nitpickrs: {}: {e}", file.display()), 1))?;
+            let questions = question::parse_in(&src, dir).map_err(|e| Failure::file(&file, e))?;
             let count = questions.len();
             let render = |kept: Option<&str>| page::render(&questions, timeout, kept);
             Ok(if http {

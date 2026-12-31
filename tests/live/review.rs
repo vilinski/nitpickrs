@@ -1,10 +1,9 @@
 //! Live tests of the `review` page. The scenario script `review_scenario.js` clicks blocks,
 //! selects text, writes notes and presses buttons inside the page. It reports its measures as
 //! the text of a note. A step that goes wrong becomes a note `scenario error: ...`.
-//! The tests cover: click and selection, a long document, the deadline, Escape, earlier notes,
+//! The tests cover: click and selection, a long document, the deadline, Escape, discussions,
 //! the end after the idle time (with a queued note and without notes) and typing that keeps
-//! the page open past the idle time. The earlier notes include a changed text (badge) and a
-//! lost note (list `#orphans`). `review_notes.rs` has the tests of the block kinds, the marker,
+//! the page open past the idle time. `review_notes.rs` has the tests of the block kinds, the marker,
 //! removing and editing notes.
 
 use std::thread::sleep;
@@ -12,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
-use super::harness::{Ask, Live, fixture_path};
+use super::harness::{Ask, Live};
 use super::{assert_fits, assert_no_session_left, assert_panel_width, assert_send_visible, number};
 
 pub const SHORT: &str = "live-review.md";
@@ -372,68 +371,23 @@ fn review_stays_open_while_typing_and_ends_after_the_idle_time() {
 
 #[test]
 #[ignore = "needs a running agterm"]
-fn review_shows_earlier_notes_and_sends_only_new_ones() {
+fn review_previews_the_plan_and_keeps_new_notes() {
     let mut live = Live::new();
     let session = live.new_session();
-    let notes_file = fixture_path("live-notes.json");
     let a = live.run(
         "review",
         &session,
-        SHORT,
-        Some("earlier"),
-        &["--timeout", "30", "--notes", &notes_file],
+        "discussion.md",
+        Some("discussion"),
+        &["--timeout", "30"],
     );
     let out = output(&a, 0, "reviewed");
     let n = notes(&out);
-    assert_eq!(
-        n.len(),
-        1,
-        "the output holds more than this run: {}",
-        a.stdout
-    );
-    assert_eq!(n[0]["at"], "h2:Rollout/li2");
-    let r = report(&n[0]);
-    let text_of = |key: &str| r[key].as_str().unwrap_or_default().to_string();
-    // Two earlier notes sit at a block. The third has no block: it is in the list `#orphans`.
-    assert_eq!(r["asides"], 2, "wrong number of earlier notes: {r}");
-    assert_eq!(
-        r["afterParagraph"], true,
-        "the earlier note is not directly after its paragraph: {r}"
-    );
-    let text = text_of("asideText");
-    assert!(
-        text.contains("switch DNS") && text.contains("who owns this?"),
-        "wrong earlier note: {r}"
-    );
-    assert!(
-        r["paragraphBadge"].is_null(),
-        "the unchanged note has a badge: {r}"
-    );
-    assert_eq!(r["li1Badge"], "text changed", "wrong badge in li1: {r}");
-    let li1 = text_of("li1Text");
-    assert!(
-        li1.contains("an older step that was removed") && li1.contains("is this still true?"),
-        "wrong earlier note in li1: {r}"
-    );
-    assert_eq!(r["orphans"], true, "no list of lost notes: {r}");
-    assert_eq!(
-        r["orphansBeforeDoc"], true,
-        "the list of lost notes is not above the document: {r}"
-    );
-    let lost = text_of("orphansText");
-    assert!(
-        ["h2:Gone/p9", "a block of an older file", "where did it go?"]
-            .iter()
-            .all(|s| lost.contains(s)),
-        "wrong list of lost notes: {r}"
-    );
-    assert_eq!(
-        r["notedBefore"], 0,
-        "an earlier note set the class noted: {r}"
-    );
-    assert_eq!(
-        r["cardAfterEarlierClick"], false,
-        "a click on an earlier note opened the card: {r}"
-    );
+    assert_eq!(n.len(), 2);
+    assert_eq!(n[0]["at"], "h2:Storage/p2");
+    assert_eq!(n[0]["note"], "queued");
+    assert_eq!(n[1]["at"], "h2:Storage/p3");
+    assert_eq!(n[1]["note"], "draft");
+    assert_closed(&live, &session);
     assert_no_session_left(&mut live);
 }

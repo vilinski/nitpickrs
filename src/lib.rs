@@ -9,12 +9,11 @@
 //! the terminal and HTTP presenters (see [`presenter`]) and the ask and review flow (see [`flow`]).
 //! The markdown renderer for the plan review gives each block an address (see [`markdown`]).
 //! A Mermaid block renders to a cleaned inline SVG with an address for each node and edge (see [`diagram`]).
-//! The notes of an earlier review run find their blocks in the new document (see [`earlier`]).
-//! The review page shows the document, the earlier notes and the queue of new notes (see [`review`]).
+//! The plan holds the discussion (see [`markdown::discussion`]). The review page shows the
+//! plan, a preview of the clean copy and the queue of new notes (see [`review`]).
 
 pub mod answer;
 pub mod diagram;
-pub mod earlier;
 pub mod flow;
 pub mod markdown;
 pub mod page;

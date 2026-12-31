@@ -1,5 +1,4 @@
-//! Renders the `review` page: the top bar, the document, the notes of an earlier run, the note
-//! card and the queue.
+//! Renders the plan, discussions, clean preview and note controls.
 //!
 //! The page script (`assets/review.js`) opens the card, collects the notes and sends them.
 //! This file builds the static markup. Everything that comes from the file or from the notes
@@ -7,9 +6,7 @@
 
 use std::fmt::Write as _;
 
-use crate::answer::Note;
-use crate::earlier::Placed;
-use crate::markdown::Document;
+use crate::markdown::discussion::Plan;
 use crate::page::{PAUSED, TIME, TIME_ICONS, document, escape};
 
 const CSS: &str = include_str!("../assets/review.css");
@@ -46,74 +43,8 @@ const ICONS: &str = concat!(
 
 // `write!` to a `String` cannot fail, so its result is dropped in this file.
 
-/// An earlier note of a block: the header of the design, then the quote and the note.
-/// `section` is the name of the section of the block, empty when it has none.
-fn earlier_note(out: &mut String, p: &Placed, section: &str) {
-    out.push_str("<aside class=\"earlier\"><div class=\"eh\">");
-    if !section.is_empty() || p.changed {
-        let _ = write!(out, "<span class=\"et\">{}", escape(section));
-        if p.changed {
-            out.push_str("<span class=\"tag\">text changed</span>");
-        }
-        out.push_str("</span>");
-    }
-    out.push_str("<span class=\"em\">Previous run · read-only</span></div>");
-    write_note(out, &p.note, section);
-    out.push_str("</aside>");
-}
-
-/// The quote (left out when it is blank or equals `section`) and the note.
-fn write_note(out: &mut String, n: &Note, section: &str) {
-    let quote = n.quote.as_deref().map(str::trim);
-    if let Some(q) = quote.filter(|q| !q.is_empty() && *q != section) {
-        let _ = write!(out, "<span class=\"q\">{}</span>", escape(q));
-    }
-    let _ = write!(out, "<span class=\"n\">{}</span>", escape(&n.note));
-}
-
-/// The notes without a block, as a read-only card at the top of the page.
-fn orphans(out: &mut String, doc: &Document, earlier: &[Placed]) {
-    let lost: Vec<&Placed> = earlier
-        .iter()
-        .filter(|p| p.block.is_none_or(|i| i >= doc.blocks.len()))
-        .collect();
-    if lost.is_empty() {
-        return;
-    }
-    out.push_str("<section id=\"orphans\"><h2>Earlier notes without a matching block</h2><ul>\n");
-    for p in lost {
-        let _ = write!(out, "<li><span class=\"at\">{}</span> ", escape(&p.note.at));
-        write_note(out, &p.note, "");
-        out.push_str("</li>\n");
-    }
-    out.push_str("</ul></section>\n");
-}
-
-/// The HTML of the document with the earlier notes at their blocks.
-fn body(doc: &Document, earlier: &[Placed]) -> String {
-    // Stable sort: the notes at one offset keep their order.
-    let mut at: Vec<(usize, &Placed, &str)> = earlier
-        .iter()
-        .filter_map(|p| {
-            let block = doc.blocks.get(p.block?)?;
-            Some((block.notes_at, p, block.section.as_str()))
-        })
-        .collect();
-    at.sort_by_key(|(offset, ..)| *offset);
-    let mut out = String::with_capacity(doc.html.len());
-    let mut done = 0;
-    for (offset, p, section) in at {
-        out.push_str(doc.html.get(done..offset).unwrap_or_default());
-        done = offset;
-        earlier_note(&mut out, p, section);
-    }
-    out.push_str(doc.html.get(done..).unwrap_or_default());
-    out
-}
-
 /// Renders the page of one review run.
 ///
-/// `earlier` holds the notes of an earlier run, placed in `doc` (see [`crate::earlier::place`]).
 /// `timeout_secs` goes to the page as `data-timeout`: the page reserves up to 10 seconds for submission and starts
 /// again after each change. A click on the time pauses the count. `idle_secs` goes to the page as
 /// `data-idle`: after that time without activity the page sends its notes, also an empty list.
@@ -122,8 +53,7 @@ fn body(doc: &Document, earlier: &[Placed]) -> String {
 #[must_use]
 pub fn render(
     title: &str,
-    doc: &Document,
-    earlier: &[Placed],
+    plan: &Plan,
     timeout_secs: u64,
     idle_secs: u64,
     kept: Option<&str>,
@@ -136,21 +66,29 @@ pub fn render(
     main.push_str(">\n");
     main.push_str(ICONS);
     main.push_str(TIME_ICONS);
+    let toggle = if plan.preview.is_some() {
+        r#"<label class="tl"><input type="checkbox" id="preview" aria-controls="clean doc">Preview</label>"#
+    } else {
+        ""
+    };
     let _ = writeln!(
         main,
         concat!(
             "<header class=\"top-bar\"><span class=\"tl\">",
             "<svg aria-hidden=\"true\"><use href=\"#i-file\"/></svg>",
             "<span class=\"tt\">{}</span></span><span class=\"tr\">",
-            "<span id=\"note-count\">0 notes</span>{}",
+            "{}<span id=\"note-count\">0 notes</span>{}",
             "<span id=\"theme\"></span></span></header>\n{}"
         ),
         escape(title),
+        toggle,
         TIME,
         PAUSED.trim_end()
     );
-    orphans(&mut main, doc, earlier);
-    let _ = writeln!(main, "<div id=\"doc\">{}</div>", body(doc, earlier));
+    let _ = writeln!(main, "<div id=\"doc\">{}</div>", plan.document.html);
+    if let Some(preview) = &plan.preview {
+        let _ = writeln!(main, "<div id=\"clean\">{preview}</div>");
+    }
     main.push_str(concat!(
         "<div id=\"card\" hidden>",
         "<div class=\"ch\"><span id=\"card-at\"></span><span id=\"card-quote\"></span></div>",

@@ -230,7 +230,8 @@ Review output (R-10):
   The review is then not finished.
 - `quote` is the selected text. Without a selection it is the first 80 characters of the block.
   Whitespace runs in a quote are one space. A block without text gives no `quote`.
-- The output holds only the notes of this run, never the notes that came in through `--notes`.
+- The output holds only the notes of this run.
+  The agent writes the discussion into the Markdown plan between reviews.
 
 Block addresses (`at`, R-10):
 - A heading is `h<level>:<heading text>`, for example `h2:Rollout`.
@@ -250,7 +251,7 @@ An answer with only a note has an empty list for each question, for example `{"q
 {"status":"dismissed"}
 {"status":"timeout"}
 ```
-Exit codes: 0 answered or reviewed, 2 dismissed, 3 no terminal found or overlay slot taken,
+Exit codes: 0 answered, reviewed or cleaned, 2 dismissed, 3 no terminal found or overlay slot taken,
 4 timeout (R-8), 1 any other error.
 
 ## Steps
@@ -330,10 +331,9 @@ Status: done in 0.2.0.
 
 ### 4. Plan review
 Render markdown with `pulldown-cmark`. Give every block a stable id. JS: click a block or select
-text, open a note card, queue notes, send. Output as above. Re-run after the agent edits the
-plan: show notes again on matching blocks.
+text, open a note card, queue notes, send. Output as above. The agent keeps the discussion in the plan for the next review.
 
-`nitpickrs review FILE.md [--timeout SECS] [--idle SECS] [--notes FILE]` (R-10, R-15):
+`nitpickrs review FILE.md [--timeout SECS] [--idle SECS]` (R-10, R-15):
 - **Waiting:** The page owns the countdown.
   The default is 600 seconds for `review` and 90 for `ask`.
   A shell timeout can end the command before the page sends the answer.
@@ -391,11 +391,11 @@ plan: show notes again on matching blocks.
   The code has one color: syntax colors and a library for them are left out for now (decision of the owner, 2026-12-11).
 - **Marker (R-14, changed by R-16):** a section with at least one queued note in it has a colored line on its left side until its last note is removed.
   The line does not show which block of the section has the note; Edit in the queue row leads to that block.
-  The block of the open card has a light background. Earlier notes do not set the marker.
+  The block of the open card has a light background. Discussions do not set the marker.
   A node or an edge of a diagram with at least one queued note shows the dot: a filled circle with a radius of 4 px in the accent color `var(--acc)`: #56c5c7 in dark, #00777d in light (d-0004).
   The dot of a node sits on the top right corner of its box, the dot of an edge at the middle of its path.
   The dot goes when the last queued note of that node or edge is removed.
-  A note on the whole diagram, an open card and earlier notes give no dot.
+  A note on the whole diagram, an open card and discussions give no dot.
   A click on a dot acts as a click on its node or edge.
 - **Queue row (R-16):** it shows the name of the section, the quote and the note in one line, and cuts a long text.
   A row without the quote means a note for the heading itself or for a block without text.
@@ -411,14 +411,16 @@ plan: show notes again on matching blocks.
   With an empty queue it closes the page.
   With notes in the queue the first Escape asks, and the second Escape closes the page without sending.
   The close button of the panel closes at once.
-- **Earlier notes:** `--notes FILE` reads the JSON of one earlier run (`reviewed` or `timeout`) and shows its notes read-only.
-  A note goes to the first match:
-  1. the block with the same address that still contains the quote;
-  2. the only block that contains the quote;
-  3. the block with the same address, marked "text changed";
-  4. of the blocks that contain the quote, the only one whose whole text is the quote.
-     So a note on a diagram node finds the node after its id changed, because the edges of the node contain its label too;
-  5. the list of notes without a block at the top of the page.
+- **Discussions:** the agent puts each discussion after its block in the same file.
+  The [README](../../README.md#keep-the-discussion-in-the-plan) specifies the markers.
+  Open discussions show all messages.
+  Resolved discussions start folded.
+  Discussions have no block addresses and take no notes.
+  Preview shows the clean plan and keeps the notes and draft in memory.
+  Escape closes Preview before it closes a card.
+  After approval, `nitpickrs clean FILE.md` removes resolved discussions and marked deletions in place.
+  It returns `{"status":"cleaned"}` on success.
+  An open discussion or invalid marker stops cleanup with exit code 1.
 - **Safety:** the page can run terminal commands, so nothing from the file becomes active content.
   Raw HTML shows as text, only `http` and `https` links are links, and an image shows its alt text.
   The terminal asks the human and then opens a link in the browser.
@@ -429,7 +431,7 @@ plan: show notes again on matching blocks.
   - a click on a heading, a paragraph, a list item, a table row and a code block, with the note card at that block;
   - text selection, Send, notes at the deadline, the order of Escape;
   - removing and editing a queued note, and the marker of blocks with queued notes, also on a table row;
-  - earlier notes at their block, the badge "text changed" and the list of notes without a block;
+  - discussion states and preview with a queued note and a draft;
   - the end after the idle time, with and without notes. The test session is in the background, so its page is hidden;
   - typing keeps the page open for longer than the idle time, and the page ends with the started note after the idle time from the last typing (R-19).
     A script does the typing;
@@ -437,7 +439,7 @@ plan: show notes again on matching blocks.
   - the number of notes and the time left in the top bar, the button of a section, the colored line of a section with a queued note,
     and a quote over two code lines without line numbers (R-16);
   - the panel height and the visible bottom bar, also in a long document;
-  - notes on a node, an edge and the whole diagram, their quotes, the dots, the earlier notes below a diagram,
+  - notes on a node, an edge and the whole diagram, their quotes, the dots, a discussion below a diagram,
     and the colors of a node, of a node under the pointer and of the node of the open card (mermaid#03).
 
 Status: done in 0.2.0.
@@ -445,7 +447,7 @@ Status: done in 0.2.0.
 ### 5. Diagram annotation
 Status: done
 Render Mermaid blocks to inline SVG. Same note JS on SVG nodes and edges. Depends on step 1.
-The Rust side (mermaid#02): the cleaned SVG, the addresses of nodes and edges, the earlier notes and the fallback.
+The Rust side (mermaid#02): the cleaned SVG, the addresses of nodes and edges, the fallback for invalid diagrams.
 The page side (mermaid#03): a click on a node or an edge opens the note card below the diagram, with the label as the quote.
 A click on the free area of the diagram gives a note on the whole diagram, with the start of the Mermaid source as the quote.
 The node under the pointer and the node or edge of the open card take the colors of `docs/design/review-diagram.html`.

@@ -13,8 +13,6 @@
 
 use std::path::PathBuf;
 
-use nitpickrs::answer::Note;
-use nitpickrs::earlier::place;
 use nitpickrs::markdown;
 use nitpickrs::page;
 use nitpickrs::question;
@@ -126,14 +124,6 @@ fn assert_fake_terminal_first(name: &str, file: &str) {
     );
 }
 
-fn note(at: &str, quote: Option<&str>, text: &str) -> Note {
-    Note {
-        at: at.into(),
-        quote: quote.map(Into::into),
-        note: text.into(),
-    }
-}
-
 /// A small script at the end of `review-queue.html`. It uses the page as a person does, so the
 /// picture shows the line of the section, the queue with two notes, the number of notes in the
 /// top bar and an open card with a started text: a note for a block (a key), a note for a text
@@ -165,10 +155,9 @@ const QUEUE_SCRIPT: &str = "<script>\n\
 })();\n\
 </script>\n";
 
-fn review_page(notes: Vec<Note>) -> String {
-    let doc = markdown::render(&fixture("review.md"));
-    let placed = place(&doc, notes);
-    review::render("Plan", &doc, &placed, TIMEOUT_SECS, IDLE_SECS, None)
+fn review_page(name: &str) -> String {
+    let plan = markdown::discussion::review(&fixture(name)).unwrap();
+    review::render("Plan", &plan, TIMEOUT_SECS, IDLE_SECS, None)
 }
 
 #[test]
@@ -203,7 +192,10 @@ fn ask_visuals_page_has_the_fake_terminal() {
 
 #[test]
 fn review_page_has_the_fake_terminal() {
-    let file = write_page("review.html", &with_picture_script(&review_page(vec![])));
+    let file = write_page(
+        "review.html",
+        &with_picture_script(&review_page("review.md")),
+    );
     assert_fake_terminal_first("review.html", &file);
     // The picture script stands once, after the page scripts, as the last script.
     assert_eq!(file.matches(PICTURE_MARK).count(), 1, "one picture script");
@@ -229,14 +221,12 @@ fn review_page_has_the_fake_terminal() {
     assert!(file.contains(&format!("data-timeout=\"{TIMEOUT_SECS}\"")));
     assert!(file.contains("<div id=\"doc\">"));
     assert!(file.contains("Overview of the plan"));
-    assert!(!file.contains("class=\"earlier\""));
-    assert!(!file.contains("text changed"));
-    assert!(!file.contains("Earlier notes without a matching block"));
+    assert!(!file.contains("<details"));
 }
 
 #[test]
 fn review_queue_page_has_two_notes_and_an_open_card() {
-    let html = review_page(vec![]);
+    let html = review_page("review.md");
     assert_eq!(html.matches("</body>").count(), 1);
     let html = html.replacen("</body>", &format!("{QUEUE_SCRIPT}</body>"), 1);
     let file = write_page("review-queue.html", &html);
@@ -252,39 +242,14 @@ fn review_queue_page_has_two_notes_and_an_open_card() {
 }
 
 #[test]
-fn review_page_with_earlier_notes_has_the_fake_terminal() {
-    let file = write_page(
-        "review-notes.html",
-        &review_page(vec![
-            // Placed: the block still holds the quote.
-            note("h2:Rollout/p1", Some("switch DNS"), "Who switches it?"),
-            // The block has the address, but its text no longer holds the quote.
-            note(
-                "h1:Plan/p1",
-                Some("an older sentence that was removed"),
-                "Is this still true?",
-            ),
-            // No block at all.
-            note(
-                "h2:Gone/p9",
-                Some("a block of an older file"),
-                "Where did it go?",
-            ),
-        ]),
-    );
+fn review_page_with_discussions_has_the_fake_terminal() {
+    let file = write_page("review-notes.html", &review_page("discussion.md"));
     assert_fake_terminal_first("review-notes.html", &file);
     assert_no_picture_script("review-notes.html", &file);
-    assert!(file.contains(&format!("data-timeout=\"{TIMEOUT_SECS}\"")));
-    assert_eq!(
-        file.matches("<aside class=\"earlier\">").count(),
-        2,
-        "{file}"
-    );
-    assert!(file.contains("Who switches it?"));
-    assert_eq!(file.matches("text changed").count(), 1);
-    assert!(file.contains("Is this still true?"));
-    assert!(file.contains("Earlier notes without a matching block"));
-    assert!(file.contains("Where did it go?"));
+    assert!(file.contains("<details open>"));
+    assert!(file.contains("<details>"));
+    assert!(file.contains("id=\"preview\""));
+    assert!(file.contains("Keep logs for 3 days."));
 }
 
 /// A small script at the end of `review-diagram.html`. It queues a note on a node and on an edge,
@@ -312,24 +277,8 @@ const DIAGRAM_SCRIPT: &str = "<script>\n\
 </script>\n";
 
 #[test]
-fn review_diagram_page_has_dots_and_earlier_notes() {
-    let doc = markdown::render(&fixture("live-diagram-notes.md"));
-    let placed = place(
-        &doc,
-        vec![
-            note(
-                "h2:Flow/diagram1/node:Draft",
-                Some("Write plan"),
-                "Who writes it?",
-            ),
-            note(
-                "h2:Flow/diagram1/node:Fix",
-                Some("Fix the plan"),
-                "Fix what?",
-            ),
-        ],
-    );
-    let html = review::render("Plan", &doc, &placed, TIMEOUT_SECS, IDLE_SECS, None);
+fn review_diagram_page_has_dots_and_a_discussion() {
+    let html = review_page("live-diagram-notes.md");
     let html = html.replacen("</body>", &format!("{DIAGRAM_SCRIPT}</body>"), 1);
     let file = write_page("review-diagram.html", &html);
     assert_fake_terminal_first("review-diagram.html", &file);
@@ -343,6 +292,5 @@ fn review_diagram_page_has_dots_and_earlier_notes() {
             "{address}"
         );
     }
-    assert_eq!(file.matches("<aside class=\"earlier\">").count(), 2);
-    assert_eq!(file.matches("text changed").count(), 1);
+    assert!(file.contains("</svg></div><details>"));
 }

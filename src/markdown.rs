@@ -26,6 +26,7 @@ use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Par
 use crate::page::escape;
 
 mod code;
+pub mod discussion;
 pub(crate) mod fence;
 mod list;
 mod mermaid;
@@ -42,6 +43,8 @@ const PLAIN_OPTIONS: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_STRIKETHROUGH)
     .union(Options::ENABLE_TASKLISTS);
 
+const REVIEW_OPTIONS: Options = PLAIN_OPTIONS.union(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
+
 /// The number of characters of a block text that go into `data-q`.
 pub const QUOTE_CHARS: usize = 80;
 
@@ -52,11 +55,6 @@ pub struct Block {
     pub at: String,
     /// The plain text: each whitespace run is one space, and the text is trimmed.
     pub text: String,
-    /// The byte offset in [`Document::html`] at which an earlier note for this block can be inserted.
-    pub notes_at: usize,
-    /// The text of the nearest top-level heading above, or of the block itself when it is
-    /// such a heading. It is empty before the first heading.
-    pub section: String,
 }
 
 /// The rendered file.
@@ -68,21 +66,11 @@ pub struct Document {
     pub blocks: Vec<Block>,
 }
 
-/// A list item that is open.
-struct Item {
-    /// The block of the item. It is `None` inside a block quote.
-    block: Option<usize>,
-    /// The position for the notes is set.
-    notes_done: bool,
-}
-
 #[derive(Default)]
 struct Renderer {
     ops: Vec<Op>,
-    /// The address, the raw text and the section (the block of its heading) of each block.
-    blocks: Vec<(String, String, Option<usize>)>,
-    /// The block of the heading of the open section.
-    heading: Option<usize>,
+    /// Block text before whitespace normalization.
+    blocks: Vec<Block>,
     /// A section is open.
     section_open: bool,
     /// The state of the open code block or metadata block.
@@ -99,8 +87,7 @@ struct Renderer {
     /// The next number to try for a repeated heading.
     next_dup: HashMap<String, usize>,
     quote_depth: usize,
-    items: Vec<Item>,
-    table_rows: Vec<usize>,
+    list_depth: usize,
     aligns: Vec<Alignment>,
     cell: usize,
     in_head: bool,
@@ -113,10 +100,9 @@ struct Renderer {
 /// Renders markdown to safe HTML and lists its blocks.
 #[must_use]
 pub fn render(src: &str) -> Document {
-    let options = PLAIN_OPTIONS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     let mut r = Renderer::default();
-    r.document(src, options);
-    output::build(r.ops, &r.blocks, true)
+    r.document(src, REVIEW_OPTIONS);
+    r.build_review()
 }
 
 /// Renders a context of `ask`: the same HTML without note buttons, addresses and `tabindex`.
@@ -124,8 +110,12 @@ pub fn render(src: &str) -> Document {
 /// `diagrams` counts the Mermaid blocks of the page, so that no id occurs twice on it.
 #[must_use]
 pub fn render_plain(src: &str, diagrams: &mut usize) -> String {
+    plain_with_options(src, diagrams, PLAIN_OPTIONS)
+}
+
+fn plain_with_options(src: &str, diagrams: &mut usize, options: Options) -> String {
     let mut r = Renderer::without_notes(*diagrams);
-    r.document(src, PLAIN_OPTIONS);
+    r.document(src, options);
     r.build_plain(diagrams)
 }
 
@@ -167,16 +157,21 @@ impl Renderer {
         }
     }
 
-    fn build_plain(self, diagrams: &mut usize) -> String {
+    fn build_review(mut self) -> Document {
+        self.end_section();
+        output::build(self.ops, self.blocks, true)
+    }
+
+    fn build_plain(mut self, diagrams: &mut usize) -> String {
+        self.end_section();
         *diagrams = self.mermaid.count();
-        output::build(self.ops, &self.blocks, false).html
+        output::build(self.ops, self.blocks, false).html
     }
 
     fn document(&mut self, src: &str, options: Options) {
         for event in Parser::new_ext(src, options) {
             self.event(event);
         }
-        self.end_section();
     }
 
     fn html(&mut self, s: &str) {
@@ -196,42 +191,38 @@ impl Renderer {
     /// Adds text to the open block only.
     fn plain(&mut self, s: &str) {
         if let Some(&idx) = self.targets.last() {
-            self.blocks[idx].1.push_str(s);
+            self.blocks[idx].text.push_str(s);
         }
     }
 
     /// A paragraph or a heading is a block only at the top level.
     fn top_level(&self) -> bool {
-        self.quote_depth == 0 && self.items.is_empty()
+        self.quote_depth == 0 && self.list_depth == 0
     }
 
-    fn new_block(&mut self, at: String, tag: &str, class: Option<&'static str>) -> usize {
+    fn new_block(&mut self, at: String, tag: &str, class: Option<&'static str>) {
         let idx = self.blocks.len();
-        self.blocks.push((at, String::new(), self.heading));
+        self.blocks.push(Block {
+            at,
+            text: String::new(),
+        });
         self.targets.push(idx);
         self.ops.push(Op::Open {
             idx,
             tag: tag.to_owned(),
             class,
         });
-        idx
     }
 
-    fn start_block(&mut self, kind: &'static str, tag: &str, class: Option<&'static str>) -> usize {
+    fn start_block(&mut self, kind: &'static str, tag: &str, class: Option<&'static str>) {
         let at = self.next_at(kind);
-        self.new_block(at, tag, class)
+        self.new_block(at, tag, class);
     }
 
     /// Closes the open block. The text of the block is complete after this.
     fn close_block(&mut self, tag: &str) -> usize {
         self.html(&format!("</{tag}>"));
         self.targets.pop().unwrap_or_default()
-    }
-
-    /// Closes a block and sets the position for its notes directly after it.
-    fn end_block(&mut self, tag: &str) {
-        let idx = self.close_block(tag);
-        self.ops.push(Op::Notes(idx));
     }
 
     fn open_or_plain(&mut self, kind: &'static str, tag: &str, class: Option<&'static str>) {
@@ -246,7 +237,7 @@ impl Renderer {
 
     fn close_or_plain(&mut self, tag: &str) {
         if self.top_level() {
-            self.end_block(tag);
+            self.close_block(tag);
         } else {
             self.html(&format!("</{tag}>"));
         }
@@ -304,8 +295,7 @@ impl Renderer {
                 let tag = format!("h{}", heading_level(level));
                 if self.top_level() {
                     // The address is known when the text is complete.
-                    self.heading = Some(self.blocks.len());
-                    self.start_section(self.heading);
+                    self.start_section(Some(self.blocks.len()));
                     self.new_block(String::new(), &tag, None);
                 } else {
                     self.html(&format!("<{tag}>"));
@@ -334,18 +324,7 @@ impl Renderer {
                 }
             }
             Tag::List(first) => self.start_list(first),
-            Tag::Item => {
-                let block = if self.quote_depth == 0 {
-                    Some(self.start_block("li", "li", None))
-                } else {
-                    self.html("<li>");
-                    None
-                };
-                self.items.push(Item {
-                    block,
-                    notes_done: false,
-                });
-            }
+            Tag::Item => self.start_item(),
             Tag::Table(aligns) => {
                 self.aligns = aligns;
                 self.in_body = false;
@@ -394,7 +373,7 @@ impl Renderer {
             TagEnd::BlockQuote(_) => {
                 self.quote_depth -= 1;
                 if self.quote_depth == 0 {
-                    self.end_block("blockquote");
+                    self.close_block("blockquote");
                 } else {
                     self.html("</blockquote>");
                 }
@@ -405,7 +384,7 @@ impl Renderer {
                 self.end_code();
                 self.html("</code>");
                 if self.quote_depth == 0 {
-                    self.end_block("pre");
+                    self.close_block("pre");
                 } else {
                     self.html("</pre>");
                 }
@@ -455,8 +434,7 @@ impl Renderer {
             return;
         }
         let idx = self.close_block(&format!("h{level}"));
-        self.ops.push(Op::Notes(idx));
-        let base = format!("h{level}:{}", collapse(&self.blocks[idx].1));
+        let base = format!("h{level}:{}", collapse(&self.blocks[idx].text));
         let mut at = base.clone();
         if self.used.contains(&at) {
             let next = self.next_dup.entry(base.clone()).or_insert(2);
@@ -469,7 +447,7 @@ impl Renderer {
             }
         }
         self.used.insert(at.clone());
-        self.blocks[idx].0.clone_from(&at);
+        self.blocks[idx].at.clone_from(&at);
         self.section = Some(at);
         self.counts.clear();
     }

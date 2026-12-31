@@ -194,12 +194,14 @@ pub fn parse_ask(value: &str, questions: usize) -> Result<Submit, AnswerError> {
     })
 }
 
-/// The result of `ask` or `review`.
+/// The result of a command.
 ///
 /// It serializes to the output JSON: the variant name is the `status` field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum Outcome {
+    /// The plan has no review marks left.
+    Cleaned,
     /// The human sent an answer.
     Answered {
         /// The answer.
@@ -232,11 +234,11 @@ impl Outcome {
         serde_json::to_string(self)
     }
 
-    /// Process exit code: 0 answered or reviewed, 2 dismissed, 4 timeout.
+    /// Process exit code: 0 answered, reviewed or cleaned, 2 dismissed, 4 timeout.
     #[must_use]
     pub const fn exit_code(&self) -> u8 {
         match self {
-            Self::Answered { .. } | Self::Reviewed { .. } => 0,
+            Self::Cleaned | Self::Answered { .. } | Self::Reviewed { .. } => 0,
             Self::Dismissed => 2,
             Self::Timeout { .. } => 4,
         }

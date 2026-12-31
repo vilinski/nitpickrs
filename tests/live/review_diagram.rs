@@ -9,11 +9,10 @@
 use serde_json::{Value, json};
 
 use super::assert_no_session_left;
-use super::harness::{Live, fixture_path};
+use super::harness::Live;
 use super::review::{assert_closed, assert_note, notes, output};
 
 const FIXTURE: &str = "live-diagram-notes.md";
-const EARLIER: &str = "live-diagram-notes.json";
 const FLOW: &str = "h2:Flow/diagram1";
 
 /// The colors of `docs/design/review-diagram.html` in 1 theme, as the page computes them.
@@ -64,17 +63,16 @@ struct Run {
     stdout: String,
 }
 
-/// Runs the scenario `diagram` with the earlier notes, and checks that the page closes.
+/// Runs the scenario `diagram` with a discussion, and checks that the page closes.
 fn run() -> Run {
     let mut live = Live::new();
     let session = live.new_session();
-    let earlier = fixture_path(EARLIER);
     let a = live.run(
         "review",
         &session,
         FIXTURE,
         Some("diagramNotes"),
-        &["--timeout", "40", "--notes", &earlier],
+        &["--timeout", "40"],
     );
     let out = output(&a, 0, "reviewed");
     let n = notes(&out).to_vec();
@@ -125,25 +123,9 @@ fn review_diagram_notes_on_nodes_and_edges_have_the_label_as_quote_and_a_dot() {
     assert_eq!(n[2]["note"], "whole note");
     assert_note(&n[3], &format!("{FLOW}/node:Draft"), "Write plan");
 
-    // The earlier notes stand below the diagram, with the label as the quote. The 4th is on the
-    // whole diagram; the test of the free area checks it.
-    let asides = r["asides"].as_array().map_or(&[][..], Vec::as_slice);
-    assert_eq!(
-        asides.len(),
-        4,
-        "wrong earlier notes below the diagram: {r}"
-    );
-    assert_eq!(
-        asides[..3],
-        [
-            json!({ "q": "Write plan", "badge": null }),
-            json!({ "q": "Fix the plan", "badge": "text changed" }),
-            json!({ "q": "Fix plan -> Review plan", "badge": null }),
-        ],
-        "wrong earlier notes at the nodes and the edge: {r}"
-    );
-    assert_eq!(r["dotsStart"], 0, "an earlier note gives a dot: {r}");
-    assert_eq!(r["notedStart"], 0, "an earlier note marks a block: {r}");
+    assert_eq!(r["thread"], true, "missing discussion after the diagram");
+    assert_eq!(r["dotsStart"], 0, "a discussion gives a dot: {r}");
+    assert_eq!(r["notedStart"], 0, "a discussion marks a block: {r}");
     assert_eq!(r["dotsOpen"], 0, "an open card gives a dot: {r}");
 
     // The queue rows and the dots of a node and an edge.
@@ -228,12 +210,6 @@ fn review_diagram_whole_diagram_quotes_the_start_of_the_source() {
     assert_eq!(
         r["freeQuote"], n[2]["quote"],
         "wrong quote of the free area: {r}"
-    );
-    // An earlier note on the whole diagram finds its quote in the source.
-    assert_eq!(
-        r["asides"][3],
-        json!({ "q": "flowchart TD", "badge": null }),
-        "the earlier note on the whole diagram has a wrong badge: {r}"
     );
 }
 

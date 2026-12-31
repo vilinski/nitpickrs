@@ -15,11 +15,6 @@ fn block<'a>(doc: &'a Document, at: &str) -> &'a Block {
         .unwrap_or_else(|| panic!("no block {at} in {:?}", ats(doc)))
 }
 
-/// The HTML directly after the position for the notes of a block.
-fn after<'a>(doc: &'a Document, at: &str) -> &'a str {
-    &doc.html[block(doc, at).notes_at..]
-}
-
 #[test]
 fn fixture_has_every_address_in_order() {
     let doc = render(FIXTURE);
@@ -344,63 +339,6 @@ fn empty_source_gives_an_empty_document() {
     let doc = render("");
     assert_eq!(doc.html, "");
     assert_eq!(doc.blocks, Vec::<Block>::new());
-}
-
-#[test]
-fn notes_at_for_paragraph_heading_quote_and_code() {
-    let doc = render("# H\n\ntext\n\n> q\n\n```\nc\n```\n\nlast\n");
-    assert!(doc.html[..block(&doc, "h1:H").notes_at].ends_with("</h1>"));
-    assert!(after(&doc, "h1:H").starts_with("<p data-at=\"h1:H/p1\""));
-    assert!(after(&doc, "h1:H/p1").starts_with("<blockquote"));
-    assert!(after(&doc, "h1:H/quote1").starts_with("<pre"));
-    assert!(after(&doc, "h1:H/code1").starts_with("<p data-at=\"h1:H/p2\""));
-    assert_eq!(after(&doc, "h1:H/p2"), "</section>");
-    assert!(doc.html[..doc.blocks[1].notes_at].ends_with("text</p>"));
-}
-
-#[test]
-fn notes_at_for_a_list_item_without_a_nested_list() {
-    let doc = render("- one\n- two\n");
-    assert!(after(&doc, "li1").starts_with("</li><li"));
-    assert!(doc.html[..doc.blocks[0].notes_at].ends_with(">one"));
-    assert_eq!(after(&doc, "li2"), "</li></ul></section>");
-}
-
-#[test]
-fn notes_at_for_a_list_item_with_a_nested_list() {
-    let doc = render("- outer\n  - inner\n- next\n");
-    let outer = block(&doc, "li1").notes_at;
-    assert!(doc.html[..outer].ends_with(">outer"));
-    assert!(doc.html[outer..].starts_with("<ul><li data-at=\"li2\""));
-    assert_eq!(
-        after(&doc, "li2"),
-        "</li></ul></li><li data-at=\"li3\" data-q=\"next\" tabindex=\"0\">next</li></ul></section>"
-    );
-}
-
-#[test]
-fn notes_at_of_a_loose_item_is_before_the_nested_list() {
-    let doc = render("- outer\n\n  more\n\n  - inner\n");
-    let outer = block(&doc, "li1").notes_at;
-    assert!(doc.html[..outer].ends_with("<p>more</p>"));
-    assert!(doc.html[outer..].starts_with("<ul>"));
-}
-
-#[test]
-fn notes_at_of_a_list_item_with_code_is_before_its_end() {
-    let doc = render("- item\n\n  ```\n  c\n  ```\n");
-    assert_eq!(after(&doc, "li1"), "</li></ul></section>");
-    assert_eq!(after(&doc, "code1"), "</li></ul></section>");
-    assert!(doc.html[..block(&doc, "code1").notes_at].ends_with("</pre>"));
-}
-
-#[test]
-fn notes_at_of_every_row_is_after_the_table() {
-    let doc = render("| A |\n|---|\n| 1 |\n| 2 |\n\ntail\n");
-    for at in ["tr1", "tr2", "tr3"] {
-        assert!(after(&doc, at).starts_with("<p data-at=\"p1\""), "{at}");
-    }
-    assert!(doc.html[..doc.blocks[0].notes_at].ends_with("</table></div>"));
 }
 
 #[test]

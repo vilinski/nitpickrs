@@ -8,7 +8,7 @@
 // layout of the page, but it does not prove the behaviour of a real mouse or a real keyboard.
 (function () {
   "use strict";
-  // notes, long, deadline, escape, earlier, idle, typing, blocks, edit, look, diagram, diagramNotes:
+  // notes, long, deadline, escape, discussion, idle, typing, blocks, edit, look, diagram, diagramNotes:
   // see MODES. "theme:<last>" and "themeStored:<value>": see modeTheme and modeThemeStored.
   const MODE = "__MODE__";
   const { FIT_WAIT_MS, sleep, ownSession, zoomOf, bodyHeight, waitForFit, themeRun, themeStored } = npLive;
@@ -175,40 +175,31 @@
     escape();
   }
 
-  function badgeOf(aside) {
-    const b = aside ? aside.querySelector(".tag") : null;
-    return b ? b.textContent : null;
-  }
-
-  // The earlier notes of tests/fixtures/live-notes.json: one at its paragraph, one with a changed
-  // text in the item li1, one without a block (the list `#orphans`).
-  async function modeEarlier() {
-    const s = await waitForFit();
-    const p = block("h2:Rollout/p1");
-    const li1 = block("h2:Rollout/li1");
-    const next = p.nextElementSibling;
-    const inLi1 = li1.querySelector("aside.earlier");
-    const orphans = $("orphans");
-    const rep = report(s);
-    rep.asides = document.querySelectorAll("aside.earlier").length;
-    rep.afterParagraph = !!next && next.matches("aside.earlier");
-    rep.asideText = next ? next.textContent : "";
-    rep.paragraphBadge = badgeOf(next);
-    rep.li1Badge = badgeOf(inLi1);
-    rep.li1Text = inLi1 ? inLi1.textContent : "";
-    rep.orphans = !!orphans;
-    rep.orphansBeforeDoc = !!orphans
-      && !!(orphans.compareDocumentPosition($("doc")) & Node.DOCUMENT_POSITION_FOLLOWING);
-    rep.orphansText = orphans ? orphans.textContent : "";
-    rep.notedBefore = document.querySelectorAll(".noted").length;
-    // A click on an earlier note, on its text and on its badge, opens no card.
-    for (const el of document.querySelectorAll("aside.earlier .n, aside.earlier .badge")) {
-      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+  async function modeDiscussion() {
+    await waitForFit();
+    const [closed, open] = $("doc").querySelectorAll("details");
+    expect(!closed.open && open.open, "wrong initial state");
+    expect(closed.previousElementSibling === block("h2:Storage/p1"), "misplaced discussion");
+    expect(open.textContent.includes("120 GB"), "missing reply");
+    closed.querySelector("summary").click();
+    expect(closed.open && $("card").hidden, "cannot expand the resolved discussion");
+    await clickBlock("h2:Storage/p2");
+    queueNote("queued");
+    await clickBlock("h2:Storage/p3");
+    writeNote("draft");
+    const visible = id => $(id).getClientRects().length > 0;
+    expect(!visible("clean"), "preview visible at the start");
+    $("preview").click();
+    expect(visible("clean") && !visible("doc") && !visible("queue"), "wrong preview state");
+    expect($("clean").innerText.includes("Keep logs for 3 days."), "wrong clean text");
+    expect(!$("clean").querySelector("del, details, [data-at]"), "review markup in preview");
+    for (const key of ["ctrlKey", "metaKey"]) {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", [key]: true, bubbles: true }));
+      expect(!$("card").hidden && $("queue").children.length === 1, "preview changed the draft");
     }
-    await sleep(300);
-    rep.cardAfterEarlierClick = !$("card").hidden;
-    await clickBlock("h2:Rollout/li2");
-    writeNote(JSON.stringify(rep));
+    escape();
+    expect(!visible("clean") && visible("card") && visible("queue"), "cannot return to review");
+    expect(closed.open && $("card-note").value === "draft", "lost state");
     $("send").click();
   }
 
@@ -431,7 +422,7 @@
     $("send").click();
   }
 
-  // ---- diagramNotes: tests/fixtures/live-diagram-notes.md with tests/fixtures/live-diagram-notes.json ----
+  // ---- diagramNotes: tests/fixtures/live-diagram-notes.md ----
 
   const FLOW = "h2:Flow/diagram1";
   // The fill of a rectangle node: the cleaner writes the blue scheme color of its shape.
@@ -511,12 +502,7 @@
     const dg = block(FLOW);
     const svg = dg.querySelector("svg");
     const edge = FLOW + "/edge:Review->Fix";
-    // The earlier notes: at their nodes and at the whole diagram, below the diagram, no dot.
-    const asides = [];
-    for (let a = dg.nextElementSibling; a && a.matches("aside.earlier"); a = a.nextElementSibling) {
-      asides.push({ q: a.querySelector(".q").textContent, badge: badgeOf(a) });
-    }
-    rep.asides = asides;
+    rep.thread = dg.nextElementSibling.matches("details:not([open])");
     rep.dotsStart = dots().length;
     rep.notedStart = document.querySelectorAll(".noted").length;
 
@@ -605,7 +591,7 @@
     $("send").click();
   }
 
-  // ---- theme: tests/fixtures/live-diagram-theme.md without earlier notes ----
+  // ---- theme: tests/fixtures/live-diagram-theme.md without discussions ----
 
   // The first shape in the group of the node `id`.
   function shapeOf(id) {
@@ -677,7 +663,7 @@
     long: modeLong,
     deadline: modeDeadline,
     escape: modeEscape,
-    earlier: modeEarlier,
+    discussion: modeDiscussion,
     idle: modeIdle,
     typing: modeTyping,
     blocks: modeBlocks,

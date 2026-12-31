@@ -6,15 +6,15 @@ body{display:flex;justify-content:center;background:var(--bb)}
 button,textarea{font-family:inherit}
 main,#bar,#queue{display:flex;flex-direction:column}
 main{width:100%;max-width:768px;position:relative;background:var(--bg);border-inline:1px solid var(--line);overflow-wrap:anywhere}
-.top-bar,#card,#bar,.earlier,.block-marker,.diagram-lang{user-select:none;-webkit-user-select:none}
+.top-bar,#card,#bar,.block-marker,.diagram-lang{user-select:none;-webkit-user-select:none}
 #card-note{user-select:text;-webkit-user-select:text}
 ::selection{background:var(--se);color:var(--hi)}
 svg:not([width]){width:13px;height:13px}
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 [data-at]{cursor:pointer;border-radius:4px}
-.top-bar,.tl,.tr,#note-count,#countdown,.eh,.et,.ch,.ca,.bg,.bf,#queue li,button{display:flex;align-items:center}
-.top-bar,.eh,.ca,.bf{justify-content:space-between}
-.top-bar,#paused,.tag,.em,.hint,.st,button,#queue li,.diagram-lang{font-size:11px;line-height:15px}
+.top-bar,.tl,.tr,#note-count,#countdown,.ch,.ca,.bg,.bf,#queue li,button{display:flex;align-items:center}
+.top-bar,.ca,.bf{justify-content:space-between}
+.top-bar,#paused,.hint,.st,button,#queue li,.diagram-lang{font-size:11px;line-height:15px}
 .top-bar,#bar,#paused{position:sticky;z-index:20;background:var(--br)}
 .top-bar{top:0;height:37px;border-bottom:1px solid var(--line);padding:0 14px;gap:14px}
 .tl{gap:6px;min-width:0;font-weight:500}
@@ -28,10 +28,10 @@ svg:not([width]){width:13px;height:13px}
 #countdown svg{color:var(--dm)}
 #countdown.paused,#countdown.paused svg,#paused{color:var(--acc)}
 #paused{top:37px;padding:4px 14px;border-bottom:1px solid var(--line)}
-#doc{flex:1;padding:40px 36px 48px 48px}
+#doc,#clean{flex:1;padding:40px 36px 48px 48px}
 .block{position:relative;padding:4px 0 4px 16px;margin-bottom:28px;border-radius:4px}
 .block:last-child{margin-bottom:0}
-.block:hover,.card-here{background:var(--hv)}
+#doc .block:hover,.card-here{background:var(--hv)}
 .block:has(.noted)::before{content:"";position:absolute;inset:4px auto 4px -10px;width:2px;background:var(--rl);border-radius:1px}
 .block-marker,#queue .ed,#queue .rm{width:22px;padding:0;border:0;justify-content:center}
 .block-marker{position:absolute;left:-38px;top:6px;height:18px;border-radius:3px;color:var(--ic)}
@@ -41,8 +41,8 @@ svg:not([width]){width:13px;height:13px}
 .block>button+*{margin-top:0}
 h1{margin:0 0 34px -16px;font-size:28px;line-height:34px;letter-spacing:-.55px}
 h2{margin-bottom:12px;font-size:16px;letter-spacing:-.24px}
-h1,h2,h3,h4,h5,h6,th,.et,.label{font-weight:500}
-h2,h3,h4,h5,h6,th,.et,.label{color:var(--hd)}
+h1,h2,h3,h4,h5,h6,th,.label{font-weight:500}
+h2,h3,h4,h5,h6,th,.label{color:var(--hd)}
 h3,h4,h5,h6{font-size:13px}
 .block p,.block li{letter-spacing:-.13px}
 ul{list-style:none}
@@ -63,7 +63,7 @@ a{color:var(--acc)}
 .raw{color:var(--mut);font-family:var(--mono)}
 :not(pre)>code{font:12px var(--mono);color:var(--cd);background:var(--cb);padding:1px 5px;border-radius:3px}
 .table-wrap{overflow-x:auto}
-table,.earlier,#orphans,.ch,#card-note{font-size:12px;line-height:19px}
+table,.ch,#card-note{font-size:12px;line-height:19px}
 table{width:100%;border-collapse:collapse;color:var(--tb)}
 th,td{text-align:left;padding:6px 12px;border-bottom:1px solid var(--tl)}
 th{border-color:var(--line)}
@@ -81,20 +81,18 @@ pre code{font:inherit}
 .edge.card-here+g polygon{fill:var(--acc);stroke:var(--acc)}
 .dot{cursor:pointer}
 .diagram-lang{position:absolute;top:6px;right:10px;color:var(--ic)}
-.block .earlier,#orphans,#card{margin:16px 0 4px 12px;border-radius:6px;padding:14px 16px;cursor:default}
-.earlier,#orphans{background:var(--eb);border:1px solid var(--bd)}
-.eh{gap:10px;margin-bottom:8px}
-.et{gap:8px}
-.tag,#card,#card-note,button{border:1px solid var(--fb)}
-.tag{font-weight:400;background:var(--bt);padding:1px 6px;border-radius:3px}
-.tag,.em,.hint,.st{color:var(--dm)}
-.em{margin-left:auto}
-.earlier .q,.earlier .n{display:block;color:var(--mut)}
+#card,details{margin:16px 0 4px 12px;border-radius:6px;padding:14px 16px}
+#card,#card-note,button{border:1px solid var(--fb)}
+.hint,.st{color:var(--dm)}
+details{background:var(--eb);border:1px solid var(--bd);font-size:12px}
+summary{cursor:pointer;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+summary span{color:var(--mut)}
+details div{margin-top:6px}
+details[open] span,main:has(#preview:checked) :is(#doc,#queue),main:not(:has(#preview:checked)) #clean{display:none}
+#preview{accent-color:var(--acc)}
+label.tl{cursor:pointer}
 .q::before,#card-quote::before{content:"“"}
-.q::after,#card-quote::after{content:"” "}
-#orphans{margin:16px 36px 0 48px}
-#orphans h2{margin-bottom:8px;font-size:13px}
-#orphans .at{color:var(--dm);font:11px var(--mono)}
+#card-quote::after{content:"” "}
 .ch{gap:6px;margin-bottom:10px;color:var(--mut)}
 #card-at:not(:empty):has(+#card-quote:not(:empty))::after{content:"·";margin-left:6px}
 #card-quote{font-weight:600;color:var(--hi);background:var(--se);padding:0 5px;border-radius:3px}

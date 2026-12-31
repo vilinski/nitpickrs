@@ -3,6 +3,7 @@
 nitpickrs is a Rust command line program.
 A coding agent calls it to ask a human a question (`ask`) or to get the notes of a human on a markdown plan (`review`).
 The page opens in the overlay of the terminal agterm or ngterm, and the result comes back as 1 line of JSON.
+The agent keeps discussions in the plan and runs `clean` after approval.
 
 ## Read first
 
@@ -17,7 +18,8 @@ The page opens in the overlay of the terminal agterm or ngterm, and the result c
 | `src/question.rs`, `src/page.rs` | The input format of `ask` and its page |
 | `src/question/option.rs`, `src/question/picture.rs`, `src/question/tests.rs` | The options with their indented lines, the pictures with their limits, and the unit tests of the parser |
 | `src/markdown/fence.rs`, `src/markdown/list.rs`, `src/markdown/table.rs` | The code fences for the parser of `ask`, and the lists and tables of the renderer |
-| `src/markdown.rs`, `src/earlier.rs`, `src/review.rs` | The markdown renderer with block addresses, the earlier notes and the review page |
+| `src/markdown.rs`, `src/review.rs` | The Markdown renderer with block addresses and the review page |
+| `src/markdown/discussion.rs`, `src/clean.rs` | Discussion markers, preview and cleanup of the plan in place |
 | `src/markdown/mermaid.rs`, `src/diagram.rs`, `src/diagram/address.rs`, `src/diagram/clean.rs`, `src/diagram/shape.rs`, `src/diagram/theme.rs` | Mermaid blocks: the render to an inline SVG, the addresses of nodes and edges, the cleaner of the SVG, the shapes of the nodes and the colors of the design |
 | `src/diagram/repair.rs`, `src/diagram/repair/end_markers.rs`, `src/diagram/repair/label_gap.rs`, `src/diagram/repair/arrow_end.rs`, `src/diagram/repair/labels.rs` | The repairs of the layout before the draw: the state end dots, the gap beside a flowchart label, the end of a flowchart arrow, and the labels that touch |
 | `src/presenter.rs` | The calls to `agtermctl` and `ngtermctl` |

@@ -8,9 +8,7 @@ mod common;
 use std::path::PathBuf;
 use std::process::Command;
 
-use nitpickrs::answer::Note;
-use nitpickrs::earlier::{Placed, place};
-use nitpickrs::markdown::{self, Document};
+use nitpickrs::markdown::discussion;
 use nitpickrs::review::render;
 
 fn root() -> PathBuf {
@@ -45,46 +43,13 @@ fn page_script_test_fails_without_node() {
 
 const SRC: &str = "## A\n\npara one\n\n- item one\n- item two\n\n| H |\n|---|\n| c1 |\n| c2 |\n";
 
-fn note(at: &str, quote: Option<&str>, text: &str) -> Note {
-    Note {
-        at: at.into(),
-        quote: quote.map(Into::into),
-        note: text.into(),
-    }
-}
-
-fn page(notes: Vec<Note>) -> String {
-    let doc = markdown::render(SRC);
-    let placed = place(&doc, notes);
-    render("Plan", &doc, &placed, 90, 240, None)
-}
-
-/// The header of an earlier note: the name of the section, the tag, `Previous run · read-only`.
-fn header(name: &str, tag: &str) -> String {
-    let tag = if tag.is_empty() {
-        String::new()
-    } else {
-        format!("<span class=\"tag\">{tag}</span>")
-    };
-    let name = if name.is_empty() && tag.is_empty() {
-        String::new()
-    } else {
-        format!("<span class=\"et\">{name}{tag}</span>")
-    };
-    format!("<div class=\"eh\">{name}<span class=\"em\">Previous run · read-only</span></div>")
-}
-
-/// An earlier note in the section `A` of `SRC`, without the tag.
-fn aside(quote: &str, text: &str) -> String {
-    format!(
-        "<aside class=\"earlier\">{}<span class=\"q\">{quote}</span><span class=\"n\">{text}</span></aside>",
-        header("A", "")
-    )
+fn page() -> String {
+    render("Plan", &discussion::review(SRC).unwrap(), 90, 240, None)
 }
 
 #[test]
 fn page_has_the_card_the_queue_and_the_send_button() {
-    let html = page(vec![]);
+    let html = page();
     assert!(html.starts_with("<!DOCTYPE html>"));
     assert!(html.contains("<main id=\"review\" data-timeout=\"90\" data-idle=\"240\">"));
     assert!(html.contains("<div id=\"doc\">"));
@@ -105,8 +70,8 @@ fn page_has_the_card_the_queue_and_the_send_button() {
          <button id=\"send\" type=\"button\">Send without notes</button>"
     ));
     assert!(html.contains("<p data-at=\"h2:A/p1\""));
-    assert!(!html.contains("class=\"earlier\""), "no earlier notes");
-    assert!(!html.contains("Earlier notes without a matching block"));
+    assert!(!html.contains("<details"));
+    assert!(!html.contains("id=\"preview\""));
     // The scripts: the bridge comes before the page script.
     let bridge = html.find("const nitpick").expect("bridge");
     let review = html.find("const notes = []").expect("review script");
@@ -122,8 +87,8 @@ fn page_has_the_card_the_queue_and_the_send_button() {
 
 #[test]
 fn the_top_bar_has_the_title_the_number_of_notes_and_the_time() {
-    let doc = markdown::render(SRC);
-    let html = render("Plan <b>&\"x\"", &doc, &[], 90, 240, None);
+    let doc = discussion::review(SRC).unwrap();
+    let html = render("Plan <b>&\"x\"", &doc, 90, 240, None);
     let bar = html.find("<header class=\"top-bar\">").expect("top bar");
     let end = html.find("</header>").expect("end of the top bar");
     let top = &html[bar..end];
@@ -156,7 +121,7 @@ fn the_top_bar_has_the_title_the_number_of_notes_and_the_time() {
 
 #[test]
 fn the_icons_are_symbols_of_the_page() {
-    let html = page(vec![]);
+    let html = page();
     for id in [
         "dots", "file", "clock", "pause", "quote", "note", "edit", "remove",
     ] {
@@ -176,7 +141,7 @@ fn the_icons_are_symbols_of_the_page() {
 
 #[test]
 fn the_page_has_no_style_of_the_ask_page_and_no_external_resource() {
-    let html = page(vec![note("h2:A/p1", Some("para one"), "x")]);
+    let html = page();
     // The page follows the system theme like ask, but has no style of the ask page.
     assert!(html.contains("[data-theme=light]{color-scheme:light}"));
     assert!(html.contains("color-scheme:light dark"));
@@ -205,16 +170,16 @@ fn the_page_has_no_style_of_the_ask_page_and_no_external_resource() {
 
 #[test]
 fn data_timeout_and_data_idle_are_the_times() {
-    let doc = markdown::render(SRC);
-    let html = render("Plan", &doc, &[], 7, 3, None);
+    let doc = discussion::review(SRC).unwrap();
+    let html = render("Plan", &doc, 7, 3, None);
     assert!(html.contains("<main id=\"review\" data-timeout=\"7\" data-idle=\"3\">"));
 }
 
 #[test]
 fn data_kept_holds_the_escaped_notes_of_the_last_round() {
-    let doc = markdown::render(SRC);
+    let doc = discussion::review(SRC).unwrap();
     let kept = r#"{"notes":[{"at":"h2:A/p1","note":"a <b> & \"c\""}],"draft":0}"#;
-    let html = render("Plan", &doc, &[], 7, 3, Some(kept));
+    let html = render("Plan", &doc, 7, 3, Some(kept));
     assert!(html.contains(concat!(
         "<main id=\"review\" data-timeout=\"7\" data-idle=\"3\" data-kept=\"",
         "{&quot;notes&quot;:[{&quot;at&quot;:&quot;h2:A/p1&quot;,&quot;note&quot;:",
@@ -223,161 +188,15 @@ fn data_kept_holds_the_escaped_notes_of_the_last_round() {
 }
 
 #[test]
-fn an_earlier_note_follows_its_paragraph() {
-    let html = page(vec![note("h2:A/p1", Some("para one"), "why?")]);
-    let expected = format!("para one</p>{}", aside("para one", "why?"));
-    assert!(html.contains(&expected), "{html}");
-}
-
-#[test]
-fn an_earlier_note_of_a_list_item_is_inside_the_item() {
-    let html = page(vec![note("h2:A/li1", Some("item one"), "and this?")]);
-    let expected = format!("item one{}</li>", aside("item one", "and this?"));
-    assert!(html.contains(&expected), "{html}");
-}
-
-#[test]
-fn an_earlier_note_of_a_table_row_follows_the_table() {
-    let html = page(vec![note("h2:A/tr2", Some("c1"), "check")]);
-    let expected = format!("</table></div>{}", aside("c1", "check"));
-    assert!(html.contains(&expected), "{html}");
-}
-
-#[test]
-fn notes_are_ordered_by_position_and_keep_their_order_at_one_place() {
-    let html = page(vec![
-        note("h2:A/tr3", Some("c2"), "third"),
-        note("h2:A/p1", Some("para one"), "first"),
-        note("h2:A/tr2", Some("c1"), "second"),
-    ]);
-    let pos = |text: &str| {
-        html.find(&format!("<span class=\"n\">{text}</span>"))
-            .expect(text)
-    };
-    assert!(pos("first") < pos("third"));
-    assert!(
-        pos("third") < pos("second"),
-        "the order of the notes at the table"
-    );
-    assert_eq!(html.matches("class=\"earlier\"").count(), 3);
-    assert!(html.contains("c2</td></tr></tbody></table></div><aside"));
-}
-
-#[test]
-fn the_tag_shows_only_for_a_changed_block() {
-    let html = page(vec![note("h2:A/p1", Some("a gone phrase"), "was here")]);
-    let expected = format!(
-        "<aside class=\"earlier\">{}<span class=\"q\">a gone phrase</span>",
-        header("A", "text changed")
-    );
-    assert!(html.contains(&expected), "{html}");
-    let html = page(vec![note("h2:A/p1", Some("para one"), "fine")]);
-    assert!(!html.contains("text changed"));
-}
-
-#[test]
-fn an_earlier_note_has_the_header_of_the_design() {
-    let html = page(vec![note("h2:A/p1", Some("para one"), "why?")]);
-    let expected = "<aside class=\"earlier\"><div class=\"eh\"><span class=\"et\">A</span>\
-        <span class=\"em\">Previous run · read-only</span></div>";
-    assert!(html.contains(expected), "{html}");
-}
-
-#[test]
-fn the_quote_is_left_out_when_it_is_the_name_of_the_section() {
-    let html = page(vec![note("h2:A", Some("A"), "about the heading")]);
-    let expected = format!(
-        "<aside class=\"earlier\">{}<span class=\"n\">about the heading</span></aside>",
-        header("A", "")
-    );
-    assert!(html.contains(&expected), "{html}");
-    assert!(!html.contains("<span class=\"q\">A</span>"));
-}
-
-#[test]
-fn a_section_without_a_name_has_no_name_in_the_header() {
-    let doc = markdown::render("para one\n\n## B\n\ntext\n");
-    let placed = place(&doc, vec![note("p1", Some("para one"), "x")]);
-    let html = render("Plan", &doc, &placed, 90, 240, None);
-    let expected = format!(
-        "<aside class=\"earlier\">{}<span class=\"q\">para one</span>",
-        header("", "")
-    );
-    assert!(html.contains(&expected), "{html}");
-    assert!(!html.contains("class=\"et\""));
-    // A changed block without a name has the tag alone.
-    let placed = place(&doc, vec![note("p1", Some("a gone phrase"), "x")]);
-    let html = render("Plan", &doc, &placed, 90, 240, None);
-    assert!(html.contains(&header("", "text changed")), "{html}");
-}
-
-#[test]
-fn a_note_without_a_block_goes_to_the_list_at_the_top() {
-    let html = page(vec![
-        note("h2:Gone/p9", Some("lost <b>text</b>"), "where is it?"),
-        note("h2:A/p1", Some("para one"), "placed"),
-    ]);
-    let list = html
-        .find("Earlier notes without a matching block")
-        .expect("heading");
-    assert!(list < html.find("<div id=\"doc\">").expect("doc"));
-    assert!(html.contains("<span class=\"at\">h2:Gone/p9</span>"));
-    assert!(html.contains("<span class=\"q\">lost &lt;b&gt;text&lt;/b&gt;</span>"));
-    assert!(html.contains("<span class=\"n\">where is it?</span>"));
-    assert_eq!(
-        html.matches("where is it?").count(),
-        1,
-        "not in the document too"
-    );
-    assert_eq!(
-        html.matches("class=\"earlier\"").count(),
-        1,
-        "the placed note only"
-    );
-}
-
-#[test]
-fn a_note_without_a_quote_shows_only_the_note() {
-    let html = page(vec![note("h2:A/p1", None, "no quote")]);
-    let expected = format!(
-        "<aside class=\"earlier\">{}<span class=\"n\">no quote</span></aside>",
-        header("A", "")
-    );
-    assert!(html.contains(&expected), "{html}");
-}
-
-#[test]
-fn title_and_notes_are_escaped() {
-    let doc = markdown::render(SRC);
+fn title_and_discussion_are_escaped() {
     let evil = "<img src=x onerror=alert(1)>\"&'";
-    let mut placed = place(&doc, vec![note("h2:A/p1", Some("para one"), evil)]);
-    placed.push(Placed {
-        note: note(evil, Some(evil), evil),
-        block: None,
-        changed: false,
-    });
-    let html = render("<script>alert(1)</script>", &doc, &placed, 90, 240, None);
+    let src = format!("<!-- nitpickrs:open -->\n> 💬 {evil}\n<!-- /nitpickrs -->");
+    let plan = discussion::review(&src).unwrap();
+    let html = render("<script>alert(1)</script>", &plan, 90, 240, None);
     assert!(html.contains("<title>&lt;script&gt;alert(1)&lt;/script&gt;</title>"));
     assert!(!html.contains("<img"));
     assert!(!html.contains("<script>alert"));
-    let escaped = "&lt;img src=x onerror=alert(1)&gt;&quot;&amp;&#39;";
-    assert!(html.contains(&format!("<span class=\"n\">{escaped}</span>")));
-    assert!(html.contains(&format!("<span class=\"at\">{escaped}</span>")));
-}
-
-#[test]
-fn a_note_with_an_unknown_block_index_goes_to_the_list() {
-    let doc = Document {
-        html: "<p data-at=\"p1\">x</p>".into(),
-        blocks: vec![],
-    };
-    let placed = [Placed {
-        note: note("p1", None, "n"),
-        block: Some(3),
-        changed: false,
-    }];
-    let html = render("T", &doc, &placed, 5, 3, None);
-    assert!(html.contains("Earlier notes without a matching block"));
+    assert!(html.contains("💬 &lt;img src=x onerror=alert(1)&gt;&quot;&amp;&#39;"));
 }
 
 #[test]

@@ -9,4 +9,9 @@ flowchart TD
     Fix --> Review
 ```
 
+<!-- nitpickrs:resolved -->
+> 💬 You · Who owns the Write plan step?
+> 🤖 Agent · The agent writes the plan.
+<!-- /nitpickrs -->
+
 The agent writes the plan, and a person reviews it.

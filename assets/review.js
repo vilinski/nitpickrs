@@ -3,6 +3,7 @@
 const { $, on } = nitpick;
 const doc=$("doc");
 const card=$("card");
+const preview=$("preview");
 const input=$("card-note");
 const listEl=$("queue");
 const promptBox=$("confirm");
@@ -166,7 +167,7 @@ function pick(target) {
 	if (text !== "") {
 		const node=sel.getRangeAt(0).startContainer;
 		const el=node.nodeType === 1 ? node : node.parentElement;
-		if (!el || el.closest("#card, .earlier")) return;
+		if (!el || el.closest("#card, details")) return;
 		const block=el.closest("[data-at]");
 		if (!el.closest("svg")) {
 			if (block) openCard(block, text);
@@ -185,7 +186,7 @@ on(document, "mouseover", (e)=>{
 });
 on(doc, "mouseup", (e)=>{
 	const target=e.target.it || e.target;
-	if (!target.closest || target.closest("#card, .earlier, a, .block-marker")) return;
+	if (!target.closest || target.closest("#card, details, a, .block-marker")) return;
 	setTimeout(()=>pick(target));
 });
 on(doc, "click", (e)=>{
@@ -198,7 +199,8 @@ on($("card-cancel"), "click", closeCard);
 on(input, "input", ()=>{ label(); change(); });
 on(send, "click", ()=>{ reset(); submit(true); });
 function onEscape() {
-	if (open) closeCard();
+	if (preview?.checked) preview.checked=false;
+	else if (open) closeCard();
 	else if (sent || notes.length === 0 || confirming) {
 		nitpick.dismiss();
 	} else {
@@ -211,6 +213,7 @@ on(document, "keydown", (e)=>{
 	if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
 		e.preventDefault();
 		reset();
+		if (preview?.checked) return;
 		if (open) add(); else submit(true);
 	} else if (e.key === "Enter") {
 		const t=e.target;

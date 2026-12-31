@@ -90,14 +90,13 @@ fn a_heading_in_a_list_or_a_quote_starts_no_section() {
     assert_flat(&doc.html);
     assert!(doc.html.contains("<h1>In a list</h1>"));
     assert!(doc.html.contains("<h2>In a quote</h2>"));
-    assert!(doc.blocks.iter().all(|b| b.section.is_empty()));
 }
 
 #[test]
 fn a_heading_in_a_list_does_not_end_the_section() {
     let doc = render("# A\n\n- # In a list\n\ntail\n");
     assert_eq!(section_tags(&doc.html).len(), 1);
-    assert_eq!(block(&doc, "h1:A/p1").section, "A");
+    assert!(doc.html.contains("data-at=\"h1:A/p1\""));
 }
 
 #[test]
@@ -131,7 +130,7 @@ fn an_empty_heading_gives_a_section_without_a_name() {
     assert_eq!(section_tags(&doc.html), ["<section class=\"block\">"]);
     assert!(doc.html.contains(&format!("{MARKER}Add note{DOTS}<h1 ")));
     assert!(!doc.html.contains("data-name"));
-    assert_eq!(block(&doc, "h1:").section, "");
+    assert!(doc.html.contains("data-at=\"h1:\""));
 }
 
 #[test]
@@ -146,22 +145,10 @@ fn the_fixture_has_as_many_section_ends_as_starts() {
 }
 
 #[test]
-fn a_block_knows_its_section() {
+fn repeated_headings_keep_their_section_names() {
     let doc = render(FIXTURE);
-    assert_eq!(block(&doc, "code1").section, "");
-    assert_eq!(block(&doc, "p1").section, "");
-    assert_eq!(block(&doc, "h1:Plan").section, "Plan");
-    assert_eq!(block(&doc, "h1:Plan/p1").section, "Plan");
-    assert_eq!(block(&doc, "h2:Rollout").section, "Rollout");
-    assert_eq!(block(&doc, "h2:Rollout/li1").section, "Rollout");
-    assert_eq!(block(&doc, "h2:Rollout/tr1").section, "Rollout");
-    // The address of a repeated heading has a number, its section name does not.
-    assert_eq!(block(&doc, "h2:Rollout#2").section, "Rollout");
-    assert_eq!(block(&doc, "h2:Rollout#3/p1").section, "Rollout");
-    assert_eq!(block(&doc, "h2:Rollout#2#2").section, "Rollout#2");
-    assert_eq!(block(&doc, "h2:Rollout#2#2/p1").section, "Rollout#2");
-    assert_eq!(block(&doc, "h2:Ревью плана").section, "Ревью плана");
-    assert_eq!(block(&doc, "h3:Safety/p1").section, "Safety");
+    assert_eq!(doc.html.matches("data-name=\"Rollout\"").count(), 4);
+    assert!(doc.html.contains("data-at=\"h2:Rollout#3/p1\""));
 }
 
 #[test]
@@ -171,11 +158,7 @@ fn a_table_is_in_a_wrapper() {
         doc.html
             .contains("<div class=\"table-wrap\"><table><thead><tr data-at=\"h1:H/tr1\"")
     );
-    for at in ["h1:H/tr1", "h1:H/tr2", "h1:H/tr3"] {
-        let b = block(&doc, at);
-        assert!(doc.html[..b.notes_at].ends_with("</table></div>"), "{at}");
-        assert!(doc.html[b.notes_at..].starts_with("<p data-at=\"h1:H/p1\""));
-    }
+    assert!(doc.html.contains("</table></div><p data-at=\"h1:H/p1\""));
     assert_eq!(doc.html.matches("<div").count(), 1);
 }
 
@@ -193,11 +176,9 @@ fn a_table_in_a_quote_or_a_list_item_is_in_a_wrapper() {
 }
 
 #[test]
-fn the_notes_of_a_table_at_the_end_come_before_the_section_end() {
+fn a_table_can_end_a_section() {
     let doc = render("| A |\n|---|\n| 1 |\n");
-    for b in &doc.blocks {
-        assert_eq!(&doc.html[b.notes_at..], "</section>");
-    }
+    assert!(doc.html.ends_with("</table></div></section>"));
 }
 
 /// The text of the code lines, as a list.

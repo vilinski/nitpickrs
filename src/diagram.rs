@@ -27,14 +27,9 @@ use clean::{Mark, Marks};
 use colors::{Author, Paint};
 use shape::NodeBox;
 
-/// A node or an edge of a rendered diagram.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Item {
-    /// The address, for example `h2:Design/diagram1/edge:API->Cache`.
-    pub at: String,
-    /// The label. An edge without a label has `<from label> -> <to label>`.
-    pub text: String,
-}
+/// A diagram part uses the same address and text as any other block.
+/// For an edge without a label, the text is `<from label> -> <to label>`.
+pub type Item = crate::markdown::Block;
 
 /// A rendered diagram.
 #[derive(Debug, Clone, PartialEq, Eq)]

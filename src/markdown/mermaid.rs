@@ -3,14 +3,12 @@
 //! The block has the kind `diagram`, for example `h2:Design/diagram1`.
 //! When the diagram renders, the block is a `<div class="code-block diagram-block">` with the
 //! cleaned SVG, and each node and edge is a block of its own below the address of the diagram.
-//! The notes of all of them go after the diagram.
 //! The text of the diagram block is its Mermaid source, so its `data-q` quotes the start of it.
 //! When the diagram does not render, the block is a code block with line numbers and keeps
 //! the address `diagram<n>`.
 
 use super::Renderer;
 use super::code::Code;
-use super::output::Op;
 use crate::diagram;
 
 /// The state of the Mermaid blocks of a document.
@@ -80,12 +78,8 @@ impl Renderer {
             self.plain(&source);
             self.html("<span class=\"diagram-lang\">mermaid</span>");
             self.html(&rendered.svg);
-            self.end_block("div");
-            for item in rendered.items {
-                let idx = self.blocks.len();
-                self.blocks.push((item.at, item.text, self.heading));
-                self.ops.push(Op::Notes(idx));
-            }
+            self.close_block("div");
+            self.blocks.extend(rendered.items);
         } else {
             self.new_block(at, "pre", None);
             self.html("<code>");
@@ -93,7 +87,7 @@ impl Renderer {
             self.code_text(&source);
             self.end_code();
             self.html("</code>");
-            self.end_block("pre");
+            self.close_block("pre");
         }
         self.plain(" ");
     }

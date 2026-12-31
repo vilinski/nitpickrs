@@ -98,12 +98,11 @@ fn review_empty_file_is_valid() {
 }
 
 #[test]
-fn review_with_valid_notes_file_exits_3() {
-    for notes in ["notes-reviewed.json", "notes-timeout.json"] {
-        let o = nitpickrs(&["review", &fixture("review.md"), "--notes", &fixture(notes)]);
-        assert_eq!(o.status.code(), Some(3), "{notes}: {}", text(&o.stderr));
-        assert_eq!(o.stdout, b"");
-    }
+fn review_rejects_the_removed_notes_option() {
+    let o = nitpickrs(&["review", &fixture("review.md"), "--notes", "old.json"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o.stderr).contains("--notes"));
+    assert!(!help("review").contains("--notes"));
 }
 
 #[test]
@@ -117,22 +116,6 @@ fn review_missing_file_exits_1() {
         err.contains("cannot read") && err.contains(&missing),
         "{err}"
     );
-}
-
-#[test]
-fn review_bad_notes_files_exit_1_and_name_the_file() {
-    for notes in [
-        "does-not-exist.json",
-        "notes-invalid.json",
-        "notes-dismissed.json",
-    ] {
-        let path = fixture(notes);
-        let o = nitpickrs(&["review", &fixture("review.md"), "--notes", &path]);
-        assert_eq!(o.status.code(), Some(1), "{notes}");
-        assert_eq!(o.stdout, b"");
-        let err = text(&o.stderr);
-        assert!(err.contains(&path), "{notes}: {err}");
-    }
 }
 
 /// The help text of a subcommand with all whitespace runs as one space (clap wraps long lines).
