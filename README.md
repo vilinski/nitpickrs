@@ -30,7 +30,7 @@ In this example, you ask who will monitor the rollout and suggest a 24-hour sess
 ```sh
 cargo install \
   --git https://github.com/vilinski/nitpickrs \
-  --tag v0.4.0 \
+  --tag v0.5.0 \
   --locked
 ```
 
