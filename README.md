@@ -236,6 +236,10 @@ Keep backups for 30 days.
 - **🟢 Resolved** shows one line.
   Click the summary to expand or collapse a discussion.
   This changes only the view.
+- **Reply** opens a note on the discussion.
+  Expand a resolved discussion to see the button.
+  In the result, `at` is the address of the discussion, for example `h2:Storage/d1`.
+  The agent adds your reply to that discussion and opens it again if necessary.
 - **Preview** shows the final plan without discussions and marked deletions.
   Clear the checkbox or press Escape to return to the same notes and draft.
 
@@ -254,7 +258,8 @@ nitpickrs clean plan.md
 ```
 
 The command replaces the file in place and prints `{"status":"cleaned"}`.
-An open discussion or an invalid review mark stops cleanup and leaves the file intact.
+An open discussion, a resolved discussion without a final reply of the agent, or an invalid review mark stops cleanup.
+The file then stays intact.
 The command accepts regular files only.
 Save a copy before cleanup if you need the history.
 

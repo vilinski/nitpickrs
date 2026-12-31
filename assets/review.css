@@ -84,6 +84,8 @@ pre code{font:inherit}
 #card,details{margin:16px 0 4px 12px;border-radius:6px;padding:14px 16px}
 #card,#card-note,button{border:1px solid var(--fb)}
 .hint,.st{color:var(--dm)}
+.reply{margin-top:8px}
+#doc details{cursor:auto;border-radius:6px}
 details{background:var(--eb);border:1px solid var(--bd);font-size:12px}
 summary{cursor:pointer;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 summary span{color:var(--mut)}

@@ -183,6 +183,11 @@
     expect(open.textContent.includes("120 GB"), "missing reply");
     closed.querySelector("summary").click();
     expect(closed.open && $("card").hidden, "cannot expand the resolved discussion");
+    closed.querySelector(".reply").click();
+    expect(closed.nextElementSibling === $("card") && !$("card").hidden, "Reply did not open the card");
+    const color = el => getComputedStyle(el).backgroundColor;
+    expect(color(closed) !== color(open), "the discussion of the open card has no highlight");
+    queueNote("reply");
     await clickBlock("h2:Storage/p2");
     queueNote("queued");
     await clickBlock("h2:Storage/p3");
@@ -195,7 +200,7 @@
     expect(!$("clean").querySelector("del, details, [data-at]"), "review markup in preview");
     for (const key of ["ctrlKey", "metaKey"]) {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", [key]: true, bubbles: true }));
-      expect(!$("card").hidden && $("queue").children.length === 1, "preview changed the draft");
+      expect(!$("card").hidden && $("queue").children.length === 2, "preview changed the draft");
     }
     escape();
     expect(!visible("clean") && visible("card") && visible("queue"), "cannot return to review");

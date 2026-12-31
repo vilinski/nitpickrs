@@ -246,8 +246,8 @@ fn review_page_with_discussions_has_the_fake_terminal() {
     let file = write_page("review-notes.html", &review_page("discussion.md"));
     assert_fake_terminal_first("review-notes.html", &file);
     assert_no_picture_script("review-notes.html", &file);
-    assert!(file.contains("<details open>"));
-    assert!(file.contains("<details>"));
+    assert!(file.contains("<details open data-at=\"h2:Storage/d2\""));
+    assert!(file.contains("<details data-at=\"h2:Storage/d1\""));
     assert!(file.contains("id=\"preview\""));
     assert!(file.contains("Keep logs for 3 days."));
 }
@@ -292,5 +292,5 @@ fn review_diagram_page_has_dots_and_a_discussion() {
             "{address}"
         );
     }
-    assert!(file.contains("</svg></div><details>"));
+    assert!(file.contains("</svg></div><details data-at=\"h2:Flow/d1\""));
 }

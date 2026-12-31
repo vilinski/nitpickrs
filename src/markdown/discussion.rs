@@ -4,8 +4,10 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
+use super::output::address;
 use super::{
-    Document, Event, Parser, REVIEW_OPTIONS, Renderer, Tag, TagEnd, escape, plain_with_options,
+    Block, Document, Event, Parser, REVIEW_OPTIONS, Renderer, Tag, TagEnd, collapse, escape,
+    plain_with_options,
 };
 
 const OPEN: &str = "<!-- nitpickrs:open -->";
@@ -30,6 +32,9 @@ pub enum Error {
     /// The agent must address the open discussion first.
     #[error("line {0}: resolve the open discussion before cleanup")]
     Open(usize),
+    /// The last message of a resolved discussion is not from the agent.
+    #[error("line {0}: add the reply of the agent to the resolved discussion before cleanup")]
+    Unanswered(usize),
 }
 
 fn line(src: &str, pos: usize) -> usize {
@@ -57,12 +62,16 @@ pub fn review(src: &str) -> Result<Plan, Error> {
 ///
 /// # Errors
 ///
-/// Returns an error if a discussion is open or a review mark is malformed.
+/// Returns an error if a discussion is open, if a resolved discussion does not end with a
+/// message of the agent, or if a review mark is malformed.
 pub fn clean(src: &str) -> Result<String, Error> {
     let body = without_bom(src);
     let changes = scan(body, None)?;
     if let Some(pos) = changes.open {
-        return Err(Error::Open(line(src, pos)));
+        return Err(Error::Open(line(body, pos)));
+    }
+    if let Some(pos) = changes.unanswered {
+        return Err(Error::Unanswered(line(body, pos)));
     }
     let mut out = changes.apply(body);
     if src.len() != body.len() {
@@ -79,6 +88,7 @@ fn without_bom(src: &str) -> &str {
 struct Changes {
     removals: Vec<Range<usize>>,
     open: Option<usize>,
+    unanswered: Option<usize>,
 }
 
 impl Changes {
@@ -176,6 +186,8 @@ fn scan(src: &str, mut renderer: Option<&mut Renderer>) -> Result<Changes, Error
                 let (messages, end) = thread(src, range.end).ok_or_else(invalid)?;
                 if open {
                     changes.open.get_or_insert(pos);
+                } else if !answered(messages) {
+                    changes.unanswered.get_or_insert(pos);
                 }
                 if let Some(r) = renderer.as_deref_mut() {
                     r.discussion(messages, open);
@@ -235,6 +247,10 @@ fn thread(src: &str, start: usize) -> Option<(&str, usize)> {
         if s == END && message {
             return Some((&src[start..pos], pos + raw.len()));
         }
+        // A renderer can read a single carriage return as a new line, and it would hide a message.
+        if s.contains('\r') {
+            return None;
+        }
         if s != ">" {
             let body = s
                 .strip_prefix("> 💬 ")
@@ -249,7 +265,16 @@ fn thread(src: &str, start: usize) -> Option<(&str, usize)> {
     None
 }
 
+/// The last message is from the agent.
+fn answered(messages: &str) -> bool {
+    messages
+        .lines()
+        .rfind(|s| s.trim_end() != ">")
+        .is_some_and(|s| s.starts_with("> 🤖 "))
+}
+
 impl Renderer {
+    /// Writes a discussion with its address, for example `h2:Storage/d1`, and the Reply button.
     fn discussion(&mut self, messages: &str, open: bool) {
         if !self.section_open {
             self.start_section(None);
@@ -259,17 +284,21 @@ impl Renderer {
         } else {
             ("", "🟢 Resolved")
         };
-        let mut lines = messages
+        let lines: Vec<&str> = messages
             .lines()
-            .filter_map(|s| s.trim_end().strip_prefix("> "));
-        let first = escape(lines.next().unwrap_or_default());
-        let mut html = format!(
-            "<details{attr}><summary>{status}<span> · {first}</span></summary><div>{first}</div>"
-        );
+            .filter_map(|s| s.trim_end().strip_prefix("> "))
+            .collect();
+        let at = self.next_at("d");
+        let text = collapse(&lines.join(" "));
+        let mut html = format!("<details{attr}");
+        address(&mut html, &at, &text);
+        self.blocks.push(Block { at, text });
+        let first = escape(lines.first().copied().unwrap_or_default());
+        let _ = write!(html, "><summary>{status}<span> · {first}</span></summary>");
         for message in lines {
             let _ = write!(html, "<div>{}</div>", escape(message));
         }
-        html.push_str("</details>");
+        html.push_str("<button class=\"reply\" type=\"button\">Reply</button></details>");
         self.html(&html);
     }
 }

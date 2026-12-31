@@ -51,17 +51,22 @@ pub(super) fn build(ops: Vec<Op>, mut blocks: Vec<Block>, notes: bool) -> Docume
                     html.push('>');
                     continue;
                 }
-                let _ = write!(html, " data-at=\"{}\"", escape(&block.at));
-                let quote: String = block.text.chars().take(QUOTE_CHARS).collect();
-                let quote = quote.trim_end();
-                if !quote.is_empty() {
-                    let _ = write!(html, " data-q=\"{}\"", escape(quote));
-                }
+                address(&mut html, &block.at, &block.text);
                 html.push_str(" tabindex=\"0\">");
             }
         }
     }
     Document { html, blocks }
+}
+
+/// Writes the address and the quote of a block into its opening tag. `text` is collapsed.
+pub(super) fn address(html: &mut String, at: &str, text: &str) {
+    let _ = write!(html, " data-at=\"{}\"", escape(at));
+    let quote: String = text.chars().take(QUOTE_CHARS).collect();
+    let quote = quote.trim_end();
+    if !quote.is_empty() {
+        let _ = write!(html, " data-q=\"{}\"", escape(quote));
+    }
 }
 
 /// Writes the opening tag of a section and its marker button.

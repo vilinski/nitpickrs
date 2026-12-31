@@ -9,18 +9,47 @@ const PLAN: &str = include_str!("fixtures/discussion.md");
 const CLEAN: &str =
     "## Storage\n\nKeep logs for 3 days.\n\nKeep backups for 30 days.\n\nKeep the audit log.\n";
 
+/// The plan after the agent did the last request and resolved the discussion.
+fn resolved() -> String {
+    PLAN.replace(":open", ":resolved")
+        .replace("to 60 GB.\n", "to 60 GB.\n> 🤖 Agent · Done.\n")
+}
+
 #[test]
-fn the_discussions_take_no_addresses_and_preview_matches_cleanup() {
+fn the_discussions_have_addresses_and_preview_matches_cleanup() {
     let plan = review(PLAN).unwrap();
     let doc = &plan.document;
-    assert_eq!(doc.blocks.len(), 4);
-    assert_eq!(doc.blocks[3].at, "h2:Storage/p3");
+    let at: Vec<&str> = doc.blocks.iter().map(|b| b.at.as_str()).collect();
+    assert_eq!(
+        at,
+        [
+            "h2:Storage",
+            "h2:Storage/p1",
+            "h2:Storage/d1",
+            "h2:Storage/p2",
+            "h2:Storage/d2",
+            "h2:Storage/p3"
+        ]
+    );
+    assert_eq!(
+        doc.blocks[2].text,
+        "💬 You · Keep logs for 3 days. 🤖 Agent · I changed the retention period."
+    );
     assert_eq!(doc.blocks[1].text, "Keep logs for 7 days 3 days.");
     assert!(
         doc.html
-            .contains("<del>7 days</del> 3 days.</p><details><summary>🟢 Resolved")
+            .contains("<del>7 days</del> 3 days.</p><details data-at=\"h2:Storage/d1\" data-q=\"💬 You · Keep logs for 3 days. 🤖 Agent · I changed the retention period.\"><summary>🟢 Resolved")
     );
-    assert!(doc.html.contains("<details open><summary>🟠 Open"));
+    assert!(
+        doc.html
+            .contains("<details open data-at=\"h2:Storage/d2\" data-q=\"")
+    );
+    assert_eq!(
+        doc.html
+            .matches("<button class=\"reply\" type=\"button\">Reply</button></details>")
+            .count(),
+        2
+    );
     assert!(!doc.html.contains("nitpickrs:"));
     let html = render("Plan", &plan, 60, 30, None);
     let preview = html
@@ -32,10 +61,10 @@ fn the_discussions_take_no_addresses_and_preview_matches_cleanup() {
         .0;
     assert!(preview.contains("<p>Keep logs for 3 days.</p>"));
     assert!(!preview.contains("7 days"));
-    assert!(!preview.contains("details"));
+    assert!(!preview.contains("details") && !preview.contains("Reply"));
     assert!(!preview.contains("data-at="));
     assert!(matches!(clean(PLAN), Err(Error::Open(13))));
-    let resolved = PLAN.replace(":open", ":resolved");
+    let resolved = resolved();
     assert_eq!(clean(&resolved).unwrap(), CLEAN);
     assert_eq!(clean(CLEAN).unwrap(), CLEAN);
     assert_eq!(
@@ -57,6 +86,41 @@ fn keeps_author_text_and_examples_verbatim() {
     let plan = review(src).unwrap();
     assert_eq!(plan.document, nitpickrs::markdown::render(src));
     assert!(!render("Plan", &plan, 60, 30, None).contains("id=\"preview\""));
+}
+
+#[test]
+fn cleanup_needs_the_last_word_of_the_agent() {
+    let thread = |messages: &str| {
+        format!("Text\n\n<!-- nitpickrs:resolved -->\n{messages}<!-- /nitpickrs -->\n")
+    };
+    for messages in [
+        "> 💬 You · Why?\n",
+        "> 💬 You · Why?\n> 🤖 Agent · So.\n> 💬 You · And then?\n>\n",
+    ] {
+        let src = thread(messages);
+        assert!(matches!(clean(&src), Err(Error::Unanswered(3))), "{src}");
+        // The person can still see the discussion and reply to it.
+        assert!(review(&src).is_ok(), "{src}");
+    }
+    let src = thread("> 💬 You · Why?\n>\n> 🤖 Agent · So.\n>\n");
+    assert_eq!(clean(&src).unwrap(), "Text\n\n");
+}
+
+#[test]
+fn the_error_names_the_line_of_the_mark_after_a_byte_order_mark() {
+    let src = "\u{feff}Text\n\n<!-- nitpickrs:open -->\n> 💬 why?\n<!-- /nitpickrs -->\n";
+    assert!(matches!(clean(src), Err(Error::Open(3))));
+    let src = src.replace(":open", ":resolved");
+    assert!(matches!(clean(&src), Err(Error::Unanswered(3))));
+    // The offset without the byte order mark is inside the emoji of the full text.
+    let src = "\u{feff}💬\n<!-- nitpickrs:open -->\n> 💬 why?\n<!-- /nitpickrs -->\n";
+    assert!(matches!(clean(src), Err(Error::Open(2))));
+}
+
+#[test]
+fn a_carriage_return_inside_a_message_is_invalid() {
+    let src = "<!-- nitpickrs:resolved -->\n> 🤖 So.\r> 💬 And then?\n<!-- /nitpickrs -->\n";
+    assert!(matches!(clean(src), Err(Error::Invalid(1))));
 }
 
 #[test]
@@ -102,7 +166,7 @@ fn clean_replaces_the_file_only_when_ready() {
         assert!(String::from_utf8_lossy(&failure.stderr).contains("line "));
         assert_eq!(fs::read_to_string(&path).unwrap(), src);
     }
-    fs::write(&path, PLAN.replace(":open", ":resolved")).unwrap();
+    fs::write(&path, resolved()).unwrap();
     let permissions = fs::metadata(&path).unwrap().permissions();
     for _ in 0..2 {
         let ok = run();
@@ -124,7 +188,7 @@ fn nested_deletions_cannot_remove_the_same_bytes_twice() {
 
 #[test]
 fn a_discussion_between_paragraphs_keeps_their_separator() {
-    let source = "One\n<!-- nitpickrs:resolved -->\n> 💬 note\n<!-- /nitpickrs -->\n\nTwo";
+    let source = "One\n<!-- nitpickrs:resolved -->\n> 🤖 note\n<!-- /nitpickrs -->\n\nTwo";
     assert_eq!(clean(source).unwrap(), "One\n\nTwo");
 }
 
@@ -136,9 +200,15 @@ fn remove_the_separator_in_a_link_or_parentheses() {
 
 #[test]
 fn keep_the_byte_order_mark_before_a_discussion() {
-    let source = "\u{feff}<!-- nitpickrs:resolved -->\n> 💬 done\n<!-- /nitpickrs -->\n\nText";
+    let source = "\u{feff}<!-- nitpickrs:resolved -->\n> 🤖 done\n<!-- /nitpickrs -->\n\nText";
     assert_eq!(clean(source).unwrap(), "\u{feff}Text");
-    assert!(review(source).unwrap().document.html.contains("<details>"));
+    assert!(
+        review(source)
+            .unwrap()
+            .document
+            .html
+            .contains("<details data-at=\"d1\"")
+    );
 }
 
 #[cfg(unix)]
@@ -147,7 +217,7 @@ fn clean_refuses_a_symbolic_link() {
     let dir = tempfile::tempdir().unwrap();
     let plan = dir.path().join("plan.md");
     let link = dir.path().join("link.md");
-    let src = PLAN.replace(":open", ":resolved");
+    let src = resolved();
     fs::write(&plan, &src).unwrap();
     std::os::unix::fs::symlink(&plan, &link).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_nitpickrs"))
@@ -180,7 +250,7 @@ fn remove_a_whole_obsolete_list_item_without_an_empty_bullet() {
 
 #[test]
 fn keep_two_paragraphs_even_without_blank_lines_around_the_thread() {
-    let source = "One\r\n<!-- nitpickrs:resolved -->\r\n> 💬 note\r\n<!-- /nitpickrs -->\r\nTwo";
+    let source = "One\r\n<!-- nitpickrs:resolved -->\r\n> 🤖 note\r\n<!-- /nitpickrs -->\r\nTwo";
     assert_eq!(clean(source).unwrap(), "One\r\n\r\nTwo");
 }
 

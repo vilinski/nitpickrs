@@ -238,7 +238,7 @@ Block addresses (`at`, R-10):
   The text is used as it is, also with `/` or `#` in it. An address is an opaque string.
 - Every other block is `<nearest heading above>/<kind><number>`, for example `h2:Rollout/p3`.
   Before the first heading there is only `<kind><number>`, for example `p1`.
-- Kinds: `p` paragraph, `li` list item, `tr` table row (the header row is `tr1`), `quote` block quote, `code` code block.
+- Kinds: `p` paragraph, `li` list item, `tr` table row (the header row is `tr1`), `quote` block quote, `code` code block, `d` discussion.
   The number starts at 1 and counts each kind separately below its heading.
 - A repeated heading (same level and text) gets a number: `h2:Rollout#2`, and its blocks `h2:Rollout#2/p1`.
 - A block quote is one block with everything in it. Paragraphs in a list item belong to the item.
@@ -415,12 +415,15 @@ text, open a note card, queue notes, send. Output as above. The agent keeps the 
   The [README](../../README.md#keep-the-discussion-in-the-plan) specifies the markers.
   Open discussions show all messages.
   Resolved discussions start folded.
-  Discussions have no block addresses and take no notes.
+  A discussion has an address of its own, for example `h2:Storage/d1`.
+  Its Reply button opens the note card below it. A click on its text opens nothing, so the text stays easy to select.
+  The quote is the start of its messages.
+  The agent adds the reply to that discussion.
   Preview shows the clean plan and keeps the notes and draft in memory.
   Escape closes Preview before it closes a card.
   After approval, `nitpickrs clean FILE.md` removes resolved discussions and marked deletions in place.
   It returns `{"status":"cleaned"}` on success.
-  An open discussion or invalid marker stops cleanup with exit code 1.
+  An open discussion, a resolved one whose last message is not from the agent, or an invalid marker stops cleanup with exit code 1.
 - **Safety:** the page can run terminal commands, so nothing from the file becomes active content.
   Raw HTML shows as text, only `http` and `https` links are links, and an image shows its alt text.
   The terminal asks the human and then opens a link in the browser.

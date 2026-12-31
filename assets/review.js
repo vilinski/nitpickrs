@@ -139,7 +139,7 @@ function openCard(block, quote = data(block, "q") || "") {
 	const name=nameOf(block);
 	$("card-at").textContent = name === quote ? "" : name;
 	$("card-quote").textContent = quote;
-	input.placeholder = quote ? "Write a note on “" + quote + "”…" : "Write a note…";
+	input.placeholder = block.tagName === "DETAILS" ? "Write a reply…" : quote ? "Write a note on “" + quote + "”…" : "Write a note…";
 	input.value = entry ? entry.note.note : "";
 	save.textContent = entry ? "Save note" : "Add note";
 	place(block);
@@ -190,9 +190,9 @@ on(doc, "mouseup", (e)=>{
 	setTimeout(()=>pick(target));
 });
 on(doc, "click", (e)=>{
-	const marker=e.target.closest?.(".block-marker");
-	const first=marker && marker.closest("section").querySelector("[data-at]");
-	if (first) openCard(first);
+	const b=e.target.closest?.(".block-marker, .reply");
+	const to=b && (b.closest("details") || b.closest("section").querySelector('[tabindex="0"]'));
+	if (to) openCard(to);
 });
 on(save, "click", add);
 on($("card-cancel"), "click", closeCard);

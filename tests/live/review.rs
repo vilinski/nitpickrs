@@ -383,11 +383,11 @@ fn review_previews_the_plan_and_keeps_new_notes() {
     );
     let out = output(&a, 0, "reviewed");
     let n = notes(&out);
-    assert_eq!(n.len(), 2);
-    assert_eq!(n[0]["at"], "h2:Storage/p2");
-    assert_eq!(n[0]["note"], "queued");
-    assert_eq!(n[1]["at"], "h2:Storage/p3");
-    assert_eq!(n[1]["note"], "draft");
+    let sent: Vec<_> = n.iter().map(|n| (&n["at"], &n["note"])).collect();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[0], (&"h2:Storage/d1".into(), &"reply".into()));
+    assert_eq!(sent[1], (&"h2:Storage/p2".into(), &"queued".into()));
+    assert_eq!(sent[2], (&"h2:Storage/p3".into(), &"draft".into()));
     assert_closed(&live, &session);
     assert_no_session_left(&mut live);
 }

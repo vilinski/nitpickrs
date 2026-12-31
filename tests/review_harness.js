@@ -237,7 +237,9 @@ function load({ host = true, timeout = 90, idle = 240, mode = "ok", diagram: wit
   const e = (tag, attrs, kids) => make(doc, tag, attrs, kids);
   const para = (id, at, q, kids) => e("p", { id, "data-at": at, "data-q": q, tabindex: "0" }, kids);
   const link = e("a", { id: "link", href: "https://example.com" }, ["a link"]);
-  const discussion = e("details", { id: "discussion" }, [e("span", { id: "discussion-q" }, ["old quote"])]);
+  const discussion = e("details", { id: "discussion", "data-at": "h2:A/d1", "data-q": "old quote" }, [
+    e("span", { id: "discussion-q" }, ["old quote"]), e("button", { id: "reply", class: "reply", type: "button" }, ["Reply"]),
+  ]);
   const li2 = e("li", { id: "li2", "data-at": "h2:A/li2", "data-q": "Child item", tabindex: "0" }, ["Child item"]);
   const nested = e("ul", { id: "nested" }, [li2]);
   const li1 = e("li", { id: "li1", "data-at": "h2:A/li1", "data-q": "Parent item", tabindex: "0" },
@@ -559,6 +561,30 @@ test("a selection that starts in a discussion opens nothing", () => {
   p.select("old", p.$("discussion-q").childNodes[0]);
   p.click(p.$("p1"));
   assert.equal(p.$("card").hidden, true);
+});
+
+test("Reply opens the card after the discussion and sends its address", () => {
+  const p = load();
+  p.click(p.$("reply"));
+  assert.equal(p.$("card").hidden, true, "the end of a press alone opens nothing");
+  p.dispatch(p.$("reply"), "click");
+  assert.equal(p.$("discussion").nextSibling, p.$("card"));
+  assert.equal(p.$("card-note").placeholder, "Write a reply…");
+  assert.equal(p.focused(), p.$("card-note"));
+  p.type("and then?");
+  p.clickButton("card-add");
+  assert.ok(noted(p, "discussion"));
+  p.dispatch(p.$("reply"), "click");
+  assert.equal(p.$("card-note").value, "and then?", "a second press edits the reply");
+  p.clickButton("send");
+  assert.deepEqual(p.submits(), [{ done: true, notes: [{ at: "h2:A/d1", quote: "old quote", note: "and then?" }] }]);
+});
+
+test("the button of a section that starts with a discussion opens its first block", () => {
+  const p = load();
+  p.$("sec2").insertBefore(p.$("discussion"), p.$("p3"));
+  p.dispatch(p.$("mk2"), "click");
+  assert.equal(p.$("p3").nextSibling, p.$("card"));
 });
 
 test("Enter on a focused block opens the card, Enter elsewhere does not", () => {
@@ -1075,7 +1101,7 @@ test("a started note that goes into the queue by opening another card sets the m
   assert.ok(noted(p, "tr2"), "the table row too");
 });
 
-test("a discussion does not set the marker", () => {
+test("a discussion without a queued reply does not set the marker", () => {
   const p = load();
   assert.ok(!noted(p, "discussion"));
   assert.ok(!noted(p, "p1"));
