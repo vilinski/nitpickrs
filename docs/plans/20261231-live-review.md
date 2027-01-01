@@ -1,6 +1,6 @@
 # Live review: a conversation on the open page
 
-Status: steps 1 to 5 are done (2027-01-01, branch `live-review`). Next: step 6, the bb plugin.
+Status: steps 1 to 6 are done (2027-01-01, branch `live-review` here; step 6 is not committed, branch `live-review` in `bb-plugins`). Next: step 7.
 Base: nitpickrs 0.5.0 (`master` at `e59dfdc`), plugin nitpickrs 0.4.0 in `vilinski/skills`.
 
 ## What the owner said
@@ -227,6 +227,28 @@ A second round with the profile `final` confirmed the fixes and found 3 minor de
   Then the review can end 5 seconds after the other page closes. The fix is an id for each page in its requests.
 - A second page that has no request at the moment when the server ends shows "No connection" and not "The review is over". The fix is a server that answers for some more time.
 
+### Results of step 6 (2027-01-01)
+
+The bb plugin has the live review. It is in the worktree `.claude/worktrees/live-review` of `bb-plugins`.
+
+Rules that the build added:
+
+- The plugin server remembers the open page of each plan by the origin of its address. A new origin means a new review, so its page opens.
+- Each address goes to 1 window of bb only. The window confirms that it opened the page, and gets the address again until then.
+- The plan is the real path of the file on its machine, so a symlink does not open a second page.
+- The host stops the program after 29 minutes. The tool result then tells the agent to call the tool again.
+- `dismissed` is a normal tool result, not an error. Else an agent could try again at once.
+- The plugin removes the address of the page from the error text: an agent that opens it can end the review.
+- The owner asked for it: bb closes the tab after the approval, after `dismissed` and after the end of a question.
+  If the review ended with a warning, the tab stays open, because it can have text that was not sent.
+
+Checked in an isolated copy of bb 0.52 with a scripted model: message, edit, update, approval, closed tab, and a question.
+A reload of the window and 25 seconds in another thread did not end the review: bb keeps the address after the redirect.
+
+revrs (comprehensive, then final) found 1 major and 10 minor defects. 10 are fixed. 1 minor is open:
+if the window reloads in the moment between the reply of the server and the opening, the page opens only at the next call.
+No round reviewed the last 2 fixes: the second address of the same plan, and the repeated confirmation.
+
 ### Not checked yet
 
 - The process of the server survives the end of the call in Codex and in the hook.
@@ -255,7 +277,7 @@ A second round with the profile `final` confirmed the fixes and found 3 minor de
    - Each call prints `nitpickrs: page <url>` on stderr, also when the server already runs. So the caller can open a page that it missed.
    - No terminal reports that the page closed. Decide how the server learns it, for example from the missing long poll of the page.
    - Run revrs again for this part.
-6. Change the bb plugin in `~/Projects/github/bb-plugins/plugins/nitpickrs`:
+6. Done: change the bb plugin in `~/Projects/github/bb-plugins/plugins/nitpickrs`. See "Results of step 6":
    - `nitpickrs_review` has only `file`. Remove `timeout`, `idle` and `notes`.
    - The tool returns at `noted`, `reviewed` or `dismissed`. Its description tells the agent to edit the plan and to call the tool again after `noted`.
    - The page stays open between the calls. The plugin opens each URL only 1 time.
