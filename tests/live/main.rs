@@ -8,18 +8,18 @@
 //! `tests/fit_harness.js` covers other values.
 //!
 //! This file holds the `ask` tests and the status test of both commands. `review.rs` holds the
-//! `review` tests (notes, deadline, idle end, Escape, discussions). `review_notes.rs` holds the
-//! tests of the blocks and of editing notes. `review_diagram.rs` holds the tests of notes on a
-//! Mermaid diagram. `theme.rs` holds the tests of the theme menu of both pages. `visuals.rs` holds
+//! tests of the live review, and `review_diagram.rs` those of messages on a Mermaid diagram.
+//! `proxy.rs` adds the scenario to the page of the live review. `theme.rs` holds the tests of the theme menu of both pages. `visuals.rs` holds
 //! the test of `ask` with a context, diagrams, pictures and 2 questions. `harness.rs` is the guard.
 //! `Live::spawn` gives `nitpickrs` the pane id of the test session, never the inherited one.
 
 //! The clamshell module checks the lid before each live test.
 mod clamshell;
+mod control;
 mod harness;
+mod proxy;
 mod review;
 mod review_diagram;
-mod review_notes;
 mod theme;
 mod timer;
 mod visuals;
@@ -197,7 +197,12 @@ fn wait_status(live: &Live, session: &str, want: &str) -> String {
 /// Opens a page without a scenario, checks that the session is `blocked` while the page is open,
 /// closes the page as its close button does, and returns the status after it.
 fn blocked_while_open(live: &mut Live, session: &str, command: &str, fixture: &str) -> String {
-    let run = live.spawn(command, session, fixture, None, &["--timeout", "60"]);
+    let args: &[&str] = if command == "ask" {
+        &["--timeout", "60"]
+    } else {
+        &[]
+    };
+    let run = live.spawn(command, session, fixture, None, args);
     live.wait_loaded(session);
     let blocked = wait_status(live, session, "blocked");
     assert_eq!(
@@ -237,7 +242,7 @@ fn status_is_blocked_while_a_page_is_open_and_restored_after_it() {
     // (b) `completed` and not `active`: `active` is also the fallback for an unknown session.
     live.set_status(&session, "completed");
     assert_eq!(status_of(&live, &session), "completed");
-    let after = blocked_while_open(&mut live, &session, "review", review::SHORT);
+    let after = blocked_while_open(&mut live, &session, "review", "live-review.md");
     assert_eq!(
         after, "completed",
         "review did not restore the completed status"

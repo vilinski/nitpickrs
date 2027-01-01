@@ -259,6 +259,7 @@ dependencies = [
  "mermaid-rs-renderer",
  "pulldown-cmark",
  "quick-xml",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

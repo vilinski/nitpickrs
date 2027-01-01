@@ -1,4 +1,4 @@
-//! End-to-end tests of `--http`: they run the real binary without a terminal session and talk to
+//! End-to-end tests of `ask --http`: they run the real binary without a terminal session and talk to
 //! its server over TCP, or run the real page bridge in Node.js.
 
 mod common;
@@ -31,7 +31,7 @@ fn fixture(name: &str) -> String {
     format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
-/// A running `nitpickrs --http`. The drop stops a program that a failed test leaves.
+/// A running `nitpickrs ask --http`. The drop stops a program that a failed test leaves.
 struct Page {
     child: Child,
     stderr: BufReader<ChildStderr>,
@@ -43,8 +43,8 @@ struct Page {
 }
 
 impl Page {
-    fn open(command: &str, file: &str) -> Self {
-        let mut child = self::command(&[command, &fixture(file), "--http"])
+    fn open(file: &str) -> Self {
+        let mut child = command(&["ask", &fixture(file), "--http"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -154,7 +154,7 @@ esac
 
 #[test]
 fn http_ask_prints_the_same_json_as_the_terminal() {
-    let page = Page::open("ask", "ask.md");
+    let page = Page::open("ask.md");
     assert_eq!(page.send("POST", "submit", ANSWER).0, 200);
     let (code, stdout, stderr) = page.end();
     let terminal = ask_in_terminal(ANSWER);
@@ -170,7 +170,7 @@ fn http_ask_prints_the_same_json_as_the_terminal() {
 
 #[test]
 fn http_ask_returns_several_answers() {
-    let page = Page::open("ask", "ask-visuals.md");
+    let page = Page::open("ask-visuals.md");
     let (status, html) = page.send("GET", "", "");
     assert_eq!(status, 200);
     for part in [
@@ -193,55 +193,28 @@ fn http_ask_returns_several_answers() {
 }
 
 #[test]
-fn http_review_returns_the_posted_notes() {
-    let page = Page::open("review", "review.md");
-    let notes = r#"[{"at":"h2:Rollout/p1","quote":"DNS","note":"who owns this?"}]"#;
-    let value = format!(r#"{{"done":true,"notes":{notes}}}"#);
-    assert_eq!(page.send("POST", "submit", &value).0, 200);
-    let (code, stdout, _) = page.end();
-    assert_eq!(
-        stdout,
-        format!("{{\"status\":\"reviewed\",\"notes\":{notes}}}\n")
-    );
-    assert_eq!(code, Some(0));
-}
-
-#[test]
 fn http_dismiss_exits_2() {
-    for (command, file) in [("ask", "ask.md"), ("review", "review.md")] {
-        let page = Page::open(command, file);
-        assert_eq!(page.send("POST", "close", "").0, 200);
-        let (code, stdout, _) = page.end();
-        assert_eq!(stdout, "{\"status\":\"dismissed\"}\n");
-        assert_eq!(code, Some(2));
-    }
+    let page = Page::open("ask.md");
+    assert_eq!(page.send("POST", "close", "").0, 200);
+    let (code, stdout, _) = page.end();
+    assert_eq!(stdout, "{\"status\":\"dismissed\"}\n");
+    assert_eq!(code, Some(2));
 }
 
-/// The page has text in progress in both cases, so the terminal path would show its dialog.
+/// The page has text in progress, so the terminal path would show its dialog.
 #[test]
 fn http_timeout_exits_4() {
-    let page = Page::open("ask", "ask.md");
+    let page = Page::open("ask.md");
     let value = r#"{"timeout":true,"q1":["redis"],"note":"not re"}"#;
     assert_eq!(page.send("POST", "submit", value).0, 200);
     let (code, stdout, _) = page.end();
     assert_eq!(stdout, "{\"status\":\"timeout\"}\n");
     assert_eq!(code, Some(4));
-
-    let page = Page::open("review", "review.md");
-    let notes = r#"[{"at":"h2:Rollout/p1","quote":"DNS","note":"not re"}]"#;
-    let value = format!(r#"{{"done":false,"notes":{notes},"draft":0}}"#);
-    assert_eq!(page.send("POST", "submit", &value).0, 200);
-    let (code, stdout, _) = page.end();
-    assert_eq!(
-        stdout,
-        format!("{{\"status\":\"timeout\",\"notes\":{notes}}}\n")
-    );
-    assert_eq!(code, Some(4));
 }
 
 #[test]
 fn http_rejects_a_wrong_token_and_host() {
-    let mut page = Page::open("ask", "ask.md");
+    let mut page = Page::open("ask.md");
     let (host, path) = (page.host.clone(), page.path.clone());
     let port = host.split_once(':').unwrap().1;
     let wrong = format!("/{}/", "0".repeat(32));
@@ -293,7 +266,7 @@ fn http_rejects_a_wrong_token_and_host() {
 
 #[test]
 fn http_serves_the_page_at_the_stderr_url() {
-    let mut page = Page::open("ask", "ask.md");
+    let mut page = Page::open("ask.md");
     let (host, path) = (page.host.clone(), page.path.clone());
     let port = host.strip_prefix("127.0.0.1:").unwrap();
     assert!(port.parse::<u16>().unwrap() > 0);
@@ -335,7 +308,7 @@ fn http_page_bridge_posts_submit_and_close() {
         ("close", 2, "{\"status\":\"dismissed\"}\n"),
     ];
     for (action, exit, json) in ends {
-        let page = Page::open("ask", "ask.md");
+        let page = Page::open("ask.md");
         let out = Command::new("node")
             .arg(root.join("tests/http_bridge.js"))
             .arg(root.join("assets/bridge.js"))

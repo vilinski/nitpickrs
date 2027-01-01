@@ -1,4 +1,4 @@
-//! The answer of the human and its mapping to the output JSON of `ask` and `review`.
+//! The answer of the human and its mapping to the output JSON.
 
 use std::collections::BTreeMap;
 
@@ -42,13 +42,12 @@ fn key(n: usize) -> String {
 pub struct AnswerError(#[from] serde_json::Error);
 
 /// One remark of the human about a place in the reviewed file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Note {
     /// The address of a block of the file, for example `h2:Rollout/p3` (see the plan, "Block addresses").
     pub at: String,
     /// The selected text, when the human selected text and did not pick a whole block.
-    #[serde(skip_serializing_if = "Option::is_none", default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
     /// The remark of the human.
     pub note: String,
@@ -73,69 +72,6 @@ impl Submit {
             kept: None,
         }
     }
-}
-
-/// The value that the review page submits.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Review {
-    /// True when the human pressed Send, false when the page sent its notes itself:
-    /// at the end of the countdown, after the idle time or at the hard limit.
-    done: bool,
-    notes: Vec<Note>,
-    /// The index of the note that the human was still writing when the time ended.
-    #[serde(default)]
-    draft: Option<usize>,
-    /// Original text for Cancel after the user resumes an edit.
-    previous: Option<String>,
-}
-
-/// Parses the value string that the review page submits.
-///
-/// A note whose text is empty or only whitespace is dropped.
-/// A quote that is blank becomes `None`. The addresses are not checked.
-/// `done: true` gives [`Outcome::Reviewed`], `done: false` gives [`Outcome::Timeout`] with the notes.
-/// With `done: false` and a `draft` that points to a note with text, [`Submit::kept`]
-/// holds all notes and the draft index.
-///
-/// # Errors
-///
-/// Returns [`AnswerError`] when the value is not JSON of the shape `{"done":true,"notes":[...]}`.
-pub fn parse_review(value: &str) -> Result<Submit, AnswerError> {
-    let r: Review = serde_json::from_str(value)?;
-    let draft = r
-        .draft
-        .filter(|&i| !r.done && r.notes.get(i).is_some_and(|n| !n.note.trim().is_empty()));
-    let kept = draft
-        .map(|i| {
-            let mut data = serde_json::json!({ "notes": &r.notes, "draft": i });
-            if let Some(text) = r.previous {
-                data["previous"] = text.into();
-            }
-            serde_json::to_string(&data)
-        })
-        .transpose()?;
-    let notes = r
-        .notes
-        .into_iter()
-        .enumerate()
-        .filter(|(_, n)| !n.note.trim().is_empty())
-        .map(|(i, mut n)| {
-            if Some(i) == draft {
-                n.note = n.note.trim().to_owned();
-            }
-            if n.quote.as_deref().is_some_and(|q| q.trim().is_empty()) {
-                n.quote = None;
-            }
-            n
-        })
-        .collect();
-    let outcome = if r.done {
-        Outcome::Reviewed { notes }
-    } else {
-        Outcome::Timeout { notes }
-    };
-    Ok(Submit { outcome, kept })
 }
 
 /// The value that the ask page submits: an answer, or the end of the time.
@@ -189,7 +125,7 @@ pub fn parse_ask(value: &str, questions: usize) -> Result<Submit, AnswerError> {
         .then(|| serde_json::to_value(&answer).and_then(|a| serde_json::to_string(&a)))
         .transpose()?;
     Ok(Submit {
-        outcome: Outcome::Timeout { notes: Vec::new() },
+        outcome: Outcome::Timeout,
         kept,
     })
 }
@@ -209,19 +145,8 @@ pub enum Outcome {
     },
     /// The human closed the page without an answer.
     Dismissed,
-    /// The human sent the review. An empty list means no remarks.
-    Reviewed {
-        /// The notes, in the order of the page.
-        notes: Vec<Note>,
-    },
     /// The time was up. The command closed the page.
-    ///
-    /// For `ask` the list is always empty and is left out of the JSON.
-    Timeout {
-        /// The notes that the review page sent itself, before the deadline or after the idle time.
-        #[serde(skip_serializing_if = "Vec::is_empty")]
-        notes: Vec<Note>,
-    },
+    Timeout,
 }
 
 impl Outcome {
@@ -234,13 +159,13 @@ impl Outcome {
         serde_json::to_string(self)
     }
 
-    /// Process exit code: 0 answered, reviewed or cleaned, 2 dismissed, 4 timeout.
+    /// Process exit code: 0 answered or cleaned, 2 dismissed, 4 timeout.
     #[must_use]
     pub const fn exit_code(&self) -> u8 {
         match self {
-            Self::Cleaned | Self::Answered { .. } | Self::Reviewed { .. } => 0,
+            Self::Cleaned | Self::Answered { .. } => 0,
             Self::Dismissed => 2,
-            Self::Timeout { .. } => 4,
+            Self::Timeout => 4,
         }
     }
 }

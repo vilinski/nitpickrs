@@ -73,7 +73,7 @@ const npLive = (function (SESSION_ID) {
     const out = {
       body: colorsOf(document.body),
       main: colorsOf(document.querySelector("main")),
-      send: colorsOf(document.getElementById("send")),
+      send: colorsOf(document.getElementById("send") || document.getElementById("approve")),
     };
     Object.keys(probes).forEach(function (k) { out[k] = colorsOf(probes[k]()); });
     return out;

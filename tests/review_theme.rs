@@ -142,8 +142,7 @@ fn diagrams() -> Vec<String> {
 
 #[test]
 fn the_review_page_has_the_switch_of_the_theme_before_its_own_colors() {
-    let doc = markdown::discussion::review("## A\n\npara\n").unwrap();
-    let html = nitpickrs::review::render("Plan", &doc, 90, 240, None);
+    let html = nitpickrs::review::render("Plan");
     assert!(html.contains(":root{color-scheme:light dark;"));
     let theme = asset("theme.css");
     let at_theme = html
@@ -197,7 +196,7 @@ fn each_variable_in_use_is_defined() {
         .chain(p.other.keys())
         .collect();
     let mut all = used(&asset("review.css"));
-    for name in ["theme.css", "review.js", "bridge.js"] {
+    for name in ["theme.css", "blocks.js", "live.js", "bridge.js"] {
         all.extend(used(&asset(name)));
     }
     for svg in diagrams() {
@@ -222,7 +221,7 @@ fn no_hex_color_stands_outside_the_palettes() {
             .join("\n");
         assert_eq!(hex_colors(&values(&rules)), Vec::<String>::new(), "{name}");
     }
-    for name in ["review.js", "bridge.js"] {
+    for name in ["blocks.js", "live.js", "bridge.js"] {
         assert_eq!(hex_colors(&asset(name)), Vec::<String>::new(), "{name}");
     }
     for svg in diagrams() {
@@ -231,7 +230,7 @@ fn no_hex_color_stands_outside_the_palettes() {
 }
 
 /// The colors of the review page before the light theme. The dark theme keeps them all.
-const OLD_DARK: [(&str, &str); 36] = [
+const OLD_DARK: [(&str, &str); 35] = [
     ("--bg", "#080809"),
     ("--fg", "#d4d4d5"),
     ("--line", "#262628"),
@@ -246,7 +245,6 @@ const OLD_DARK: [(&str, &str); 36] = [
     ("--hv", "rgba(44,44,46,.22)"),
     ("--bd", "#242426"),
     ("--fb", "#28282a"),
-    ("--ab", "#36363a"),
     ("--pb", "#18181a"),
     ("--tl", "#232325"),
     ("--eb", "#1b1b1d"),

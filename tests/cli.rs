@@ -129,12 +129,18 @@ fn help(cmd: &str) -> String {
 }
 
 #[test]
-fn review_help_shows_timeout_600_and_idle_240() {
+fn review_has_no_time_limit() {
     let out = help("review");
-    assert!(out.contains("--timeout <TIMEOUT>"), "{out}");
-    assert!(out.contains("[default: 600]"), "{out}");
-    assert!(out.contains("--idle <IDLE>"), "{out}");
-    assert!(out.contains("[default: 240]"), "{out}");
+    for option in ["--timeout", "--idle"] {
+        assert!(!out.contains(option), "{out}");
+        for http in [&[][..], &["--http"]] {
+            let file = fixture("review.md");
+            let o = nitpickrs(&[&["review", &file, option, "9"], http].concat());
+            assert_eq!(o.status.code(), Some(1));
+            assert_eq!(o.stdout, b"");
+            assert!(text(&o.stderr).contains(option));
+        }
+    }
 }
 
 #[test]
@@ -142,14 +148,6 @@ fn ask_help_keeps_timeout_90_and_has_no_idle() {
     let out = help("ask");
     assert!(out.contains("[default: 90]"), "{out}");
     assert!(!out.contains("--idle"), "{out}");
-}
-
-#[test]
-fn review_idle_zero_is_a_usage_error() {
-    let o = nitpickrs(&["review", &fixture("review.md"), "--idle", "0"]);
-    assert_eq!(o.status.code(), Some(1));
-    assert_eq!(o.stdout, b"");
-    assert_ne!(o.stderr, b"");
 }
 
 #[test]

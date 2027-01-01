@@ -1,39 +1,19 @@
 //! Exercise the real page clock and the terminal dialog.
-use super::{
-    FIXTURE,
-    harness::Live,
-    review::{SHORT, output},
-};
+use super::{FIXTURE, harness::Live, review::output};
 use std::time::{Duration, Instant};
 
-fn pause(command: &str, fixture: &str) {
+#[test]
+#[ignore = "needs a running agterm"]
+fn ask_pauses_and_continues_on_a_click_on_the_time() {
     let mut live = Live::new();
     let session = live.new_session();
     let start = Instant::now();
-    let run = live.spawn(
-        command,
-        &session,
-        fixture,
-        Some("pause"),
-        &["--timeout", "4"],
-    );
+    let run = live.spawn("ask", &session, FIXTURE, Some("pause"), &["--timeout", "4"]);
     live.wait_loaded(&session);
     let a = live.wait(run, Duration::from_secs(20));
     output(&a, 4, "timeout");
     assert!(start.elapsed() > Duration::from_secs(5));
     assert!(!live.has_overlay(&session));
-}
-
-#[test]
-#[ignore = "needs a running agterm"]
-fn ask_pauses_and_continues_on_a_click_on_the_time() {
-    pause("ask", FIXTURE);
-}
-
-#[test]
-#[ignore = "needs a running agterm"]
-fn review_pauses_and_continues_on_a_click_on_the_time() {
-    pause("review", SHORT);
 }
 
 #[test]
@@ -92,12 +72,10 @@ fn the_pictures_of_pause_and_restart_in_both_themes() {
 #[test]
 #[ignore = "needs a running agterm"]
 fn zero_timeout_returns_immediately() {
-    for (command, file) in [("ask", FIXTURE), ("review", SHORT)] {
-        let mut live = Live::new();
-        let session = live.new_session();
-        let run = live.spawn(command, &session, file, None, &["--timeout", "0"]);
-        let a = live.wait(run, Duration::from_secs(5));
-        assert_eq!(a.code, Some(4));
-        assert_eq!(a.stdout, r#"{"status":"timeout"}"#);
-    }
+    let mut live = Live::new();
+    let session = live.new_session();
+    let run = live.spawn("ask", &session, FIXTURE, None, &["--timeout", "0"]);
+    let a = live.wait(run, Duration::from_secs(5));
+    assert_eq!(a.code, Some(4));
+    assert_eq!(a.stdout, r#"{"status":"timeout"}"#);
 }

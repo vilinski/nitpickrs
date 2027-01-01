@@ -1,18 +1,13 @@
-//! Live tests of notes on a Mermaid diagram in the `review` page. The scenario mode `diagramNotes`
-//! of `review_scenario.js` clicks nodes, an edge label, a dot and the free area of the diagram
-//! by script. It measures the dots and the computed colors, and it sends its report as the text
-//! of the last note. A failed step becomes a note `scenario error: ...`.
-//!
-//! Each test runs the whole scenario and checks 1 topic, so a failed topic does not hide the
-//! result of the others.
+//! Live tests of messages on a Mermaid diagram in the live review. The scenario modes `diagram` and
+//! `schedule` click nodes, an edge, a dot and the whole diagram by script, and they measure the
+//! dots and the computed colors.
 
 use serde_json::{Value, json};
 
 use super::assert_no_session_left;
 use super::harness::Live;
-use super::review::{assert_closed, assert_note, notes, output};
+use super::review::{assert_note, messages, report};
 
-const FIXTURE: &str = "live-diagram-notes.md";
 const FLOW: &str = "h2:Flow/diagram1";
 
 /// The colors of `docs/design/review-diagram.html` in 1 theme, as the page computes them.
@@ -56,184 +51,60 @@ fn theme(report: &Value) -> &'static Colors {
     }
 }
 
-/// The 4 sent notes and the report of the scenario.
-struct Run {
-    notes: Vec<Value>,
-    report: Value,
-    stdout: String,
+fn node_colors((fill, stroke): (&str, &str), width: &str) -> Value {
+    json!({ "fill": fill, "stroke": stroke, "strokeWidth": width })
 }
 
-/// Runs the scenario `diagram` with a discussion, and checks that the page closes.
-fn run() -> Run {
+#[test]
+#[ignore = "needs a running agterm"]
+fn messages_on_a_diagram_have_a_dot_the_label_and_the_colors_of_the_design() {
     let mut live = Live::new();
     let session = live.new_session();
-    let a = live.run(
-        "review",
-        &session,
-        FIXTURE,
-        Some("diagramNotes"),
-        &["--timeout", "40"],
-    );
-    let out = output(&a, 0, "reviewed");
-    let n = notes(&out).to_vec();
-    assert_eq!(n.len(), 4, "wrong notes: {}", a.stdout);
-    let report: Value = serde_json::from_str(n[3]["note"].as_str().unwrap_or_default())
-        .unwrap_or_else(|_| panic!("the last note is no report: {}", n[3]));
-    eprintln!("live: {report}");
-    assert_closed(&live, &session);
-    assert_no_session_left(&mut live);
-    Run {
-        notes: n,
-        report,
-        stdout: a.stdout,
-    }
-}
-
-/// The colors of a plain node or a node under the pointer.
-fn node_colors((fill, stroke): (&str, &str)) -> Value {
-    json!({ "fill": fill, "stroke": stroke, "strokeWidth": "1px" })
-}
-
-/// A dot is a circle with a radius of 4 px in the accent color.
-fn assert_dot(dot: &Value, what: &str, r: &Value) {
-    assert_eq!(
-        dot,
-        &json!({ "fill": theme(r).accent, "r": 4 }),
-        "no dot or a wrong dot at the {what}: {r}"
-    );
-}
-
-#[test]
-#[ignore = "needs a running agterm"]
-fn review_diagram_notes_on_nodes_and_edges_have_the_label_as_quote_and_a_dot() {
-    let Run {
-        notes: n,
-        report: r,
-        stdout,
-    } = run();
-    // The edge note stays queued. The node note is removed and queued again, so it comes later.
-    assert_note(&n[0], &format!("{FLOW}/edge:Review->Fix"), "notes");
-    assert_eq!(n[0]["note"], "edge note");
-    assert_note(&n[1], &format!("{FLOW}/node:Review"), "Review plan");
-    assert_eq!(n[1]["note"], "node note");
-    assert_eq!(
-        n[2]["at"], FLOW,
-        "the free area is not the whole diagram: {stdout}"
-    );
-    assert_eq!(n[2]["note"], "whole note");
-    assert_note(&n[3], &format!("{FLOW}/node:Draft"), "Write plan");
-
-    assert_eq!(r["thread"], true, "missing discussion after the diagram");
-    assert_eq!(r["dotsStart"], 0, "a discussion gives a dot: {r}");
-    assert_eq!(r["notedStart"], 0, "a discussion marks a block: {r}");
-    assert_eq!(r["dotsOpen"], 0, "an open card gives a dot: {r}");
-
-    // The queue rows and the dots of a node and an edge.
-    assert_eq!(
-        r["rows"],
-        json!([["Flow", "Review plan"], ["Flow", "notes"]]),
-        "wrong queue rows: {r}"
-    );
-    assert_eq!(r["dots"], 2, "wrong number of dots: {r}");
-    assert_dot(&r["nodeDot"], "top right corner of the node", &r);
-    assert_dot(&r["edgeDot"], "middle of the edge", &r);
-
-    // Remove of the node note.
-    assert_eq!(r["removed"]["dots"], 1, "wrong dots after Remove: {r}");
+    let n = messages(&mut live, &session, "live-diagram-notes.md", "diagram", 4);
+    assert_note(&n[0], &format!("{FLOW}/node:Review"), "Review plan", "node");
+    assert_note(&n[1], &format!("{FLOW}/edge:Review->Fix"), "notes", "edge");
+    assert_eq!(n[2]["at"], FLOW);
+    let quote = n[2]["quote"].as_str().unwrap_or_default();
     assert!(
-        r["removed"]["node"].is_null(),
-        "the node dot stays after Remove: {r}"
+        quote.starts_with("flowchart TD Draft[Write plan]"),
+        "{quote}"
     );
-    assert_dot(&r["removed"]["edge"], "edge after Remove", &r);
-
-    // A click on a dot acts as a click on its edge.
-    assert_eq!(
-        r["dotClick"],
-        json!({ "quote": "notes", "note": "edge note" }),
-        "a click on the dot does not open its edge: {r}"
-    );
-
-    // The whole diagram: the line of the section, no dot.
-    assert_eq!(
-        r["wholeNoted"], true,
-        "the whole diagram is not marked: {r}"
-    );
-    assert_eq!(
-        r["dotsWhole"], 2,
-        "a note on the whole diagram gives a dot: {r}"
-    );
-}
-
-#[test]
-#[ignore = "needs a running agterm"]
-fn review_diagram_node_colors_match_the_design() {
-    let r = run().report;
+    let r = report(&n[3]);
     let c = theme(&r);
-    eprintln!(
-        "live: the page runs in the {} theme",
-        if std::ptr::eq(c, &DARK) {
-            "dark"
-        } else {
-            "light"
-        }
-    );
-    let plain = node_colors(c.plain);
-    assert_eq!(r["plain"], plain, "wrong colors of a plain node: {r}");
-    assert_eq!(
-        r["hover"],
-        node_colors(c.hover),
-        "wrong colors of a node under the pointer: {r}"
-    );
-    assert_eq!(r["afterHover"], plain, "the hover stays: {r}");
+    assert_eq!(r["below"], true, "the field is not below the diagram: {r}");
+    assert_eq!(r["about"], "“Review plan”", "{r}");
+    assert_eq!(r["plain"], node_colors(c.plain, "1px"), "{r}");
+    assert_eq!(r["hover"], node_colors(c.hover, "1px"), "{r}");
     assert_eq!(
         r["open"],
-        json!({ "fill": c.plain.0, "stroke": c.accent, "strokeWidth": "1.5px" }),
-        "wrong colors of the node of the open card: {r}"
+        node_colors((c.plain.0, c.accent), "1.5px"),
+        "{r}"
     );
-    assert_eq!(r["afterOpen"], plain, "the accent stays after Cancel: {r}");
+    let dot = json!({ "fill": c.accent, "r": 4 });
+    assert_eq!((&r["nodeDot"], &r["edgeDot"]), (&dot, &dot), "{r}");
+    assert_eq!(r["dotOpensEdge"], true, "{r}");
+    live.close_overlay(&session);
+    assert_no_session_left(&mut live);
 }
 
 #[test]
 #[ignore = "needs a running agterm"]
-fn review_diagram_whole_diagram_quotes_the_start_of_the_source() {
-    let Run {
-        notes: n,
-        report: r,
-        ..
-    } = run();
-    let whole = n[2]["quote"].as_str().unwrap_or_default();
-    assert!(
-        whole.starts_with("flowchart TD Draft[Write plan]"),
-        "the whole diagram does not quote its source: {}",
-        n[2]
-    );
-    assert_eq!(
-        r["freeQuote"], n[2]["quote"],
-        "wrong quote of the free area: {r}"
-    );
-}
-
-#[test]
-#[ignore = "needs a running agterm"]
-fn a_click_on_each_schedule_adds_a_dot_and_sends_the_quote() {
+fn a_message_on_each_schedule_has_a_dot_and_the_quote() {
     let mut live = Live::new();
     let session = live.new_session();
-    let result = live.run(
-        "review",
-        &session,
-        "live-diagram.md",
-        Some("schedule"),
-        &["--timeout", "30"],
-    );
-    let out = output(&result, 0, "reviewed");
-    let n = notes(&out);
-    assert_eq!(n.len(), 2);
+    let n = messages(&mut live, &session, "live-diagram.md", "schedule", 2);
     assert_note(
         &n[0],
         "h2:Schedule/diagram1/node:1:Week 1",
         "Week 1 Collect feedback Choose scope",
+        "1/node:1:Week 1",
     );
-    assert_note(&n[1], "h2:Schedule/diagram2/node:gantt_1", "Review");
-    assert_closed(&live, &session);
+    assert_note(
+        &n[1],
+        "h2:Schedule/diagram2/node:gantt_1",
+        "Review",
+        "2/node:gantt_1",
+    );
+    live.close_overlay(&session);
     assert_no_session_left(&mut live);
 }

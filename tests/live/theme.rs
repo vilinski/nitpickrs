@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::assert_no_session_left;
 use super::harness::{Ask, Live};
 use super::parse_report;
-use super::review::{assert_closed, notes, output};
+use super::review::{assert_closed, messages, report};
 use super::review_diagram::{AUTHOR, DARK, LIGHT};
 
 /// The choices of the first run, with the expected attribute and the expected stored value.
@@ -203,14 +203,6 @@ fn ask_report(a: &Ask, q1: &str) -> Value {
     report
 }
 
-fn review_report(a: &Ask, count: usize) -> Value {
-    let out = output(a, 0, "reviewed");
-    let n = notes(&out);
-    assert_eq!(n.len(), count, "wrong notes: {}", a.stdout);
-    let last = n[count - 1]["note"].as_str().unwrap_or_default();
-    serde_json::from_str(last).unwrap_or_else(|_| panic!("the last note is no report: {last}"))
-}
-
 #[test]
 #[ignore = "needs a running agterm"]
 fn ask_theme_menu_changes_the_colors_without_a_reload() {
@@ -248,39 +240,23 @@ fn ask_theme_menu_changes_the_colors_without_a_reload() {
 #[test]
 #[ignore = "needs a running agterm"]
 fn review_theme_menu_changes_the_colors_and_the_diagram_without_a_reload() {
-    const FIXTURE: &str = "live-diagram-theme.md";
     let mut live = Live::new();
     let session = live.new_session();
-    let a = live.run(
-        "review",
+    let n = messages(
+        &mut live,
         &session,
-        FIXTURE,
-        Some("theme:Dark"),
-        &["--timeout", "40"],
+        "live-diagram-theme.md",
+        "theme:Dark",
+        2,
     );
-    let first = review_report(&a, 2);
-    eprintln!("live: {first}");
-    assert_first_run(&first, &["node", "cylinder", "edgeLabel", "dot"]);
-    assert_diagram(&first);
+    let r = report(&n[1]);
+    assert_first_run(&r, &["node", "cylinder", "edgeLabel", "dot"]);
+    assert_diagram(&r);
     assert_eq!(
-        first["kept"],
-        json!({ "card": true, "draft": "draft", "queue": 1, "dots": 1, "scrollY": true }),
-        "a theme change lost the state of the page: {first}"
+        r["kept"],
+        json!({ "draft": "draft", "connected": true, "dots": 1, "scrollY": true }),
+        "a theme change lost the state of the page: {r}"
     );
-    assert_closed(&live, &session);
-
-    let mode = format!("themeStored:{}", original(&first));
-    let a = live.run(
-        "review",
-        &session,
-        FIXTURE,
-        Some(&mode),
-        &["--timeout", "40"],
-    );
-    let second = review_report(&a, 1);
-    eprintln!("live: {second}");
-    let kept = persisted(&second, &first);
-    eprintln!("live: the second review page gets the choice of the first: {kept}");
-    assert_closed(&live, &session);
+    live.close_overlay(&session);
     assert_no_session_left(&mut live);
 }

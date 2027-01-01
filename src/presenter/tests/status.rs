@@ -178,36 +178,20 @@ fn dismissed_queue(status_fails: bool) -> Vec<io::Result<RunOutput>> {
     ]
 }
 
-/// The outcome and the exit code of `ask` and of `review` over a real presenter.
-fn flow_results(status_fails: bool) -> Vec<(crate::answer::Outcome, u8)> {
-    use crate::flow::{ask, review};
-    use std::time::Duration;
-
-    let render = |_: Option<&str>| "<html>".to_string();
+/// The outcome of `ask` over a real presenter.
+fn ask_outcome(status_fails: bool) -> crate::answer::Outcome {
     let root = Root::new("flowask");
     let f = FakeRunner::new(dismissed_queue(status_fails));
-    let asked = ask(&mut presenter(&f, &root), render, 1, Duration::ZERO).unwrap();
+    let render = |_: Option<&str>| "<html>".to_string();
+    let interval = std::time::Duration::ZERO;
+    let outcome = crate::flow::ask(&mut presenter(&f, &root), render, 1, interval).unwrap();
     assert_eq!(f.calls.borrow().len(), 5);
-
-    let root = Root::new("flowreview");
-    let f = FakeRunner::new(dismissed_queue(status_fails));
-    let reviewed = review(&mut presenter(&f, &root), render, Duration::ZERO).unwrap();
-    assert_eq!(f.calls.borrow().len(), 5);
-
-    [asked, reviewed]
-        .into_iter()
-        .map(|o| {
-            let code = o.exit_code();
-            (o, code)
-        })
-        .collect()
+    outcome
 }
 
 #[test]
-fn a_failed_status_command_changes_neither_the_result_nor_the_exit_code() {
-    let working = flow_results(false);
-    let failing = flow_results(true);
-    assert_eq!(working, failing);
-    assert_eq!(failing[0], (crate::answer::Outcome::Dismissed, 2));
-    assert_eq!(failing[1], (crate::answer::Outcome::Dismissed, 2));
+fn a_failed_status_command_does_not_change_the_result() {
+    for status_fails in [false, true] {
+        assert_eq!(ask_outcome(status_fails), crate::answer::Outcome::Dismissed);
+    }
 }

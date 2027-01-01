@@ -35,7 +35,7 @@
 
   // At the end of the time the page sends what it has. With a typed text the program
   // offers to go on.
-  const change = nitpick.clock(document.querySelector("main"), function () { post({ timeout: true }); }, true);
+  const change = nitpick.clock(document.querySelector("main"), function () { post({ timeout: true }); });
 
   // With several questions a selection starts the countdown again, as typing does.
   function selected() {

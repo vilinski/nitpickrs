@@ -1,6 +1,7 @@
 //! Review a plan and remove only the text that the agent marked for removal.
 //! Markdown events distinguish the markers from examples in code and metadata.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::ops::Range;
 
@@ -20,7 +21,56 @@ pub struct Plan {
     /// The plan with the discussions for the review page.
     pub document: Document,
     /// The same plan after cleanup, without controls or addresses.
-    pub(crate) preview: Option<String>,
+    pub preview: Option<String>,
+    /// The number of open discussions.
+    pub(crate) open: usize,
+    /// The number of resolved discussions without a last message of the agent.
+    pub(crate) unanswered: usize,
+    /// What the user said in all discussions.
+    pub(crate) messages: Vec<Said>,
+}
+
+/// The lines of the user between 2 messages of the agent. 1 message can have several lines.
+pub(crate) struct Said {
+    /// The address of the discussion.
+    pub(crate) at: String,
+    /// Each line without and with the name of its author.
+    pub(crate) lines: Vec<[String; 2]>,
+}
+
+/// The parts of these lines that are this message. The parts do not overlap.
+pub(crate) fn parts(lines: &[[String; 2]], text: &str) -> Vec<Range<usize>> {
+    /// The number of the first lines that are the message. It is a loop, because a message can have
+    /// more lines than the stack has room for calls.
+    fn length(lines: &[[String; 2]], text: &str) -> Option<usize> {
+        let mut open = vec![(0, text)];
+        // The 2 forms of a line can lead to the same rest. Without this set, the steps double with
+        // each line.
+        let mut seen = HashSet::new();
+        while let Some((n, text)) = open.pop() {
+            if !seen.insert((n, text.len())) {
+                continue;
+            }
+            for line in lines.get(n).into_iter().flatten() {
+                match text.strip_prefix(line.as_str()) {
+                    Some("") => return Some(n + 1),
+                    Some(rest) => open.extend(rest.strip_prefix(' ').map(|rest| (n + 1, rest))),
+                    None => {}
+                }
+            }
+        }
+        None
+    }
+    let mut parts = Vec::new();
+    let mut start = 0;
+    while start < lines.len() {
+        let end = start + length(&lines[start..], text).unwrap_or(0);
+        if end > start {
+            parts.push(start..end);
+        }
+        start = end.max(start + 1);
+    }
+    parts
 }
 
 /// A review mark that prevents cleanup.
@@ -47,14 +97,22 @@ fn line(src: &str, pos: usize) -> usize {
 ///
 /// Returns an error for a malformed review mark.
 pub fn review(src: &str) -> Result<Plan, Error> {
-    let src = without_bom(src);
     let mut r = Renderer::default();
-    let changes = scan(src, Some(&mut r))?;
+    let src = without_bom(src);
+    let mut changes = scan(src, Some(&mut r))?;
     let mut diagrams = r.mermaid.count();
     let document = r.build_review();
+    let (open, unanswered) = (changes.open_count, changes.unanswered_count);
+    let messages = std::mem::take(&mut changes.messages);
     let preview = (!changes.removals.is_empty())
         .then(|| plain_with_options(&changes.apply(src), &mut diagrams, REVIEW_OPTIONS));
-    Ok(Plan { document, preview })
+    Ok(Plan {
+        document,
+        preview,
+        open,
+        unanswered,
+        messages,
+    })
 }
 
 /// Removes discussions, marked deletions and their separators.
@@ -88,7 +146,10 @@ fn without_bom(src: &str) -> &str {
 struct Changes {
     removals: Vec<Range<usize>>,
     open: Option<usize>,
+    open_count: usize,
     unanswered: Option<usize>,
+    unanswered_count: usize,
+    messages: Vec<Said>,
 }
 
 impl Changes {
@@ -186,11 +247,14 @@ fn scan(src: &str, mut renderer: Option<&mut Renderer>) -> Result<Changes, Error
                 let (messages, end) = thread(src, range.end).ok_or_else(invalid)?;
                 if open {
                     changes.open.get_or_insert(pos);
+                    changes.open_count += 1;
                 } else if !answered(messages) {
                     changes.unanswered.get_or_insert(pos);
+                    changes.unanswered_count += 1;
                 }
                 if let Some(r) = renderer.as_deref_mut() {
-                    r.discussion(messages, open);
+                    let at = r.discussion(messages, open);
+                    user_messages(messages, &at, &mut changes.messages);
                 }
                 skip = end;
                 changes.removals.push(pos..separator_end(src, pos, end));
@@ -265,6 +329,31 @@ fn thread(src: &str, start: usize) -> Option<(&str, usize)> {
     None
 }
 
+/// Adds the lines of the user in 1 discussion.
+fn user_messages(thread: &str, at: &str, out: &mut Vec<Said>) {
+    let mut open = false;
+    for raw in thread.lines().map(str::trim_end).filter(|s| *s != ">") {
+        let Some(body) = raw.strip_prefix("> 💬 ") else {
+            open = false;
+            continue;
+        };
+        let full = collapse(body);
+        let text = full
+            .split_once(" · ")
+            .map_or_else(|| full.clone(), |(_, text)| text.to_owned());
+        if !open {
+            out.push(Said {
+                at: at.to_owned(),
+                lines: Vec::new(),
+            });
+            open = true;
+        }
+        if let Some(said) = out.last_mut() {
+            said.lines.push([text, full]);
+        }
+    }
+}
+
 /// The last message is from the agent.
 fn answered(messages: &str) -> bool {
     messages
@@ -274,8 +363,8 @@ fn answered(messages: &str) -> bool {
 }
 
 impl Renderer {
-    /// Writes a discussion with its address, for example `h2:Storage/d1`, and the Reply button.
-    fn discussion(&mut self, messages: &str, open: bool) {
+    /// Writes a discussion and returns its address, for example `h2:Storage/d1`.
+    fn discussion(&mut self, messages: &str, open: bool) -> String {
         if !self.section_open {
             self.start_section(None);
         }
@@ -292,13 +381,17 @@ impl Renderer {
         let text = collapse(&lines.join(" "));
         let mut html = format!("<details{attr}");
         address(&mut html, &at, &text);
-        self.blocks.push(Block { at, text });
+        self.blocks.push(Block {
+            at: at.clone(),
+            text,
+        });
         let first = escape(lines.first().copied().unwrap_or_default());
         let _ = write!(html, "><summary>{status}<span> · {first}</span></summary>");
         for message in lines {
             let _ = write!(html, "<div>{}</div>", escape(message));
         }
-        html.push_str("<button class=\"reply\" type=\"button\">Reply</button></details>");
+        html.push_str("</details>");
         self.html(&html);
+        at
     }
 }

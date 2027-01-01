@@ -1,393 +1,147 @@
-//! Live tests of the `review` page. The scenario script `review_scenario.js` clicks blocks,
-//! selects text, writes notes and presses buttons inside the page. It reports its measures as
-//! the text of a note. A step that goes wrong becomes a note `scenario error: ...`.
-//! The tests cover: click and selection, a long document, the deadline, Escape, discussions,
-//! the end after the idle time (with a queued note and without notes) and typing that keeps
-//! the page open past the idle time. `review_notes.rs` has the tests of the block kinds, the marker,
-//! removing and editing notes.
+//! Live tests of the live review in a real agterm. The scenario script `review_scenario.js` plays
+//! the user inside the page, and the test plays the agent: it runs `nitpickrs review` again and
+//! again and edits the plan. `review_diagram.rs` has the tests of messages on a diagram.
 
-use std::thread::sleep;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::fs;
+use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::harness::{Ask, Live};
-use super::{assert_fits, assert_no_session_left, assert_panel_width, assert_send_visible, number};
+use super::harness::{Ask, Live, RUN_LIMIT};
+use super::{assert_no_session_left, number};
 
-pub const SHORT: &str = "live-review.md";
-pub const LONG: &str = "review.md";
-/// The scenario waits 4 s between the two Escape keys. The page must stay open for most of it.
-const ESCAPE_PAUSE_MIN: Duration = Duration::from_millis(3500);
-
-/// The JSON that `nitpickrs review` printed. A scenario error fails the test with its reason.
+/// The JSON that `nitpickrs` printed. A scenario error fails the test with its reason.
 pub fn output(a: &Ask, code: i32, status: &str) -> Value {
     let out: Value = serde_json::from_str(&a.stdout)
         .unwrap_or_else(|e| panic!("stdout is no JSON ({e}): {}\n{}", a.stdout, a.stderr));
-    for n in out["notes"].as_array().map_or(&[][..], Vec::as_slice) {
-        let text = n["note"].as_str().unwrap_or_default();
-        assert!(
-            !text.starts_with("scenario error"),
-            "the scenario failed: {text}"
-        );
-    }
-    assert_eq!(
-        a.code,
-        Some(code),
-        "stdout: {}\nstderr: {}",
-        a.stdout,
-        a.stderr
+    assert!(
+        !a.stdout.contains("scenario error"),
+        "the scenario failed: {}",
+        a.stdout
     );
+    assert_eq!(a.code, Some(code), "{}\n{}", a.stdout, a.stderr);
     assert_eq!(out["status"], status, "{}", a.stdout);
     out
 }
 
-pub fn notes(out: &Value) -> &[Value] {
-    out["notes"].as_array().map_or(&[][..], Vec::as_slice)
+/// Runs calls until the user sent this number of messages. A repeated message does not count.
+pub fn messages(
+    live: &mut Live,
+    session: &str,
+    plan: &str,
+    mode: &str,
+    count: usize,
+) -> Vec<Value> {
+    let mut all: Vec<Value> = Vec::new();
+    while all.len() < count {
+        let a = live.run("review", session, plan, Some(mode), &[]);
+        let out = output(&a, 0, "noted");
+        let new = out["notes"].as_array().expect("notes").iter();
+        all.extend(new.filter(|n| n["again"] != true).cloned());
+    }
+    all
 }
 
-/// The report that the scenario wrote as the text of a note.
-fn report(note: &Value) -> Value {
+/// The report that the scenario sent as the text of a message.
+pub fn report(note: &Value) -> Value {
     let text = note["note"].as_str().unwrap_or_default();
-    serde_json::from_str(text).unwrap_or_else(|_| panic!("the note is no report: {note}"))
+    let report = serde_json::from_str(text).unwrap_or_else(|_| panic!("no report: {note}"));
+    eprintln!("live: {report}");
+    report
 }
 
-pub fn assert_note(n: &Value, at: &str, quote: &str) {
-    assert_eq!(n["at"], at, "wrong block: {n}");
-    assert_eq!(n["quote"], quote, "wrong quote: {n}");
+pub fn assert_note(n: &Value, at: &str, quote: &str, note: &str) {
+    assert_eq!(n, &json!({ "at": at, "quote": quote, "note": note }));
 }
 
 pub fn assert_closed(live: &Live, session: &str) {
-    assert!(
-        !live.has_overlay(session),
-        "the overlay is still open after the answer"
-    );
+    assert!(!live.has_overlay(session), "the overlay is still open");
 }
 
 #[test]
 #[ignore = "needs a running agterm"]
-fn review_fits_and_collects_a_click_and_a_selection() {
+fn a_conversation_on_the_open_page_ends_with_the_approval() {
+    const PLAN: &str = "live-talk.md";
     let mut live = Live::new();
     let session = live.new_session();
-    let a = live.run(
-        "review",
-        &session,
-        SHORT,
-        Some("notes"),
-        &["--timeout", "30"],
+    let notes = messages(&mut live, &session, PLAN, "talk", 1);
+    assert_note(
+        &notes[0],
+        "h2:Storage/p2",
+        "Keep backups for 30 days.",
+        "How long?",
     );
-    let out = output(&a, 0, "reviewed");
-    let n = notes(&out);
-    assert_eq!(n.len(), 2, "wrong notes: {}", a.stdout);
-    assert_note(&n[0], "h2:Rollout/li1", "Prepare");
-    let first = report(&n[0]);
-    eprintln!("live: {first}");
-    assert_fits(&first);
-    assert_panel_width(&first);
-    assert_note(&n[1], "h2:Rollout/p1", "switch DNS");
-    assert_eq!(n[1]["note"], "second note");
-    assert_closed(&live, &session);
-    assert_no_session_left(&mut live);
-}
 
-/// `M:SS left`, for example `0:20 left`.
-fn is_time_left(text: &str) -> bool {
-    let Some((m, rest)) = text.split_once(':') else {
-        return false;
-    };
-    let Some(s) = rest.strip_suffix(" left") else {
-        return false;
-    };
-    !m.is_empty()
-        && m.bytes().all(|b| b.is_ascii_digit())
-        && s.len() == 2
-        && s.bytes().all(|b| b.is_ascii_digit())
-}
+    let entry = live.session(&session).expect("the session");
+    assert_eq!(number(&entry, "overlayWidth"), 768.0, "{entry}");
 
-#[test]
-#[ignore = "needs a running agterm"]
-fn review_shows_the_count_the_time_the_section_button_and_the_line() {
-    let mut live = Live::new();
-    let session = live.new_session();
-    let a = live.run(
-        "review",
-        &session,
-        SHORT,
-        Some("look"),
-        &["--timeout", "30"],
-    );
-    let out = output(&a, 0, "reviewed");
-    let n = notes(&out);
-    assert_eq!(n.len(), 2, "wrong notes: {}", a.stdout);
-    // The button of the section `Rollout` opens the card of the heading.
-    assert_note(&n[0], "h2:Rollout", "Rollout");
-    assert_eq!(n[0]["note"], "note for the heading");
-    // A selection from the first to the second code line: no line numbers in the quote.
-    assert_note(&n[1], "h2:Rollout/code1", "dig example.com dig example.org");
-    let r = report(&n[1]);
-    eprintln!("live: {r}");
-    assert_fits(&r);
-    assert_panel_width(&r);
-    assert_eq!(r["countStart"], "0 notes", "{r}");
-    assert_eq!(r["countdownShown"], true, "the time is not visible: {r}");
-    let left = r["countdownText"].as_str().unwrap_or_default();
-    assert!(is_time_left(left), "the time left is `{left}`: {r}");
-    assert!(
-        number(&r, "buttonWidth") > 10.0,
-        "the button of the section has no size: {r}"
-    );
-    assert_eq!(r["cardQuote"], "Rollout", "{r}");
-    assert_eq!(r["countAfterAdd"], "1 note", "{r}");
-    // The line of the section: the `::before` has content only after the first note.
-    let none = |v: &Value| matches!(v.as_str(), Some("none" | "normal"));
-    assert!(none(&r["lineBefore"]), "a line before any note: {r}");
-    assert!(!none(&r["lineAfter"]), "no line after a note: {r}");
-    assert_eq!(r["rowLabel"], "Rollout", "{r}");
-    assert_eq!(
-        r["rowHasQuote"], false,
-        "the quote is the name of the section: {r}"
-    );
-    assert!(
-        !r["selectionText"]
-            .as_str()
-            .unwrap_or_default()
-            .contains(['1', '2']),
-        "a line number is in the selection: {r}"
-    );
-    assert_eq!(r["codeQuote"], "dig example.com dig example.org", "{r}");
-    assert_eq!(r["countStarted"], "2 notes", "a started note counts: {r}");
-    assert_eq!(r["sendLabel"], "Send 2 notes", "{r}");
+    // The agent adds a paragraph above the block and answers below it.
+    let path = live.plan(PLAN);
+    let source = fs::read_to_string(&path).expect("read the plan");
+    let block = "Keep backups for 30 days.\n";
+    let answer = "\n<!-- nitpickrs:open -->\n> 💬 You · How long?\n> 🤖 Agent · 3 days.\n<!-- /nitpickrs -->\n";
+    let edited = source.replace(block, &format!("A new paragraph.\n\n{block}{answer}"));
+    fs::write(&path, &edited).expect("edit the plan");
+    let notes = messages(&mut live, &session, PLAN, "talk", 1);
+    let r = report(&notes[0]);
+    assert_eq!(notes[0]["at"], "h2:Restore/d1");
+    assert_eq!(r["below"], true, "the field is not below its block: {r}");
+    let now = r["atOnce"].as_str().unwrap_or_default();
+    assert!(now.contains("How long?"), "not shown at once: {r}");
+    assert_eq!(r["emptied"], true, "{r}");
+    assert_eq!(r["answer"], true, "{r}");
+    assert_eq!(r["at"], "h2:Storage/p3", "{r}");
+    assert_eq!(r["sameField"], true, "the update changed the field: {r}");
+    assert_eq!(r["selection"], json!([3, 6]), "{r}");
+    assert_eq!(r["expanded"], true, "{r}");
+    assert_eq!(r["scrolled"], true, "the page does not scroll: {r}");
+    assert!(number(&r, "moved").abs() <= 1.0, "the page jumped: {r}");
+    assert_eq!(r["ownBoxes"], 3, "1 field for each discussion: {r}");
+    assert_eq!(r["disabled"], "true", "{r}");
+    let stop = r["draftStopsApproval"].as_str().unwrap_or_default();
+    assert!(stop.contains("not sent"), "{r}");
+
+    // The agent writes the last message and resolves all discussions: the user approves.
+    let text = notes[0]["note"].as_str().expect("note");
+    let reply = format!("> 💬 You · {text}\n> 🤖 Agent · Done.\n<!-- /nitpickrs -->");
+    let resolved = edited.replace(":open", ":resolved");
+    let end = resolved.rfind("<!-- /nitpickrs -->").expect("a discussion");
+    fs::write(&path, format!("{}{reply}\n", &resolved[..end])).expect("edit the plan");
+    let a = live.run("review", &session, PLAN, Some("talk"), &[]);
+    output(&a, 0, "reviewed");
+    assert_eq!(a.stdout, r#"{"status":"reviewed","notes":[]}"#);
     assert_closed(&live, &session);
     assert_no_session_left(&mut live);
 }
 
 #[test]
 #[ignore = "needs a running agterm"]
-fn review_keeps_the_bottom_bar_visible_in_a_long_document() {
+fn each_kind_of_block_has_its_field_below_it() {
     let mut live = Live::new();
     let session = live.new_session();
-    let a = live.run("review", &session, LONG, Some("long"), &["--timeout", "40"]);
-    let out = output(&a, 0, "reviewed");
-    let n = notes(&out);
-    assert_eq!(n.len(), 1, "wrong notes: {}", a.stdout);
-    let both = report(&n[0]);
-    eprintln!("live: {both}");
-    for place in ["top", "end"] {
-        let r = &both[place];
-        // The panel is capped, so the content is higher than the panel.
-        let panel_css = number(r, "overlayHeight") / number(r, "zoom");
-        assert!(
-            number(r, "scrollHeight") > panel_css + 20.0,
-            "the document is not higher than the panel at {place}: {r}"
-        );
-        assert_send_visible(r);
-    }
-    assert!(
-        number(&both["end"], "scrollY") > number(&both["top"], "scrollY"),
-        "the page did not scroll: {both}"
-    );
-    assert_closed(&live, &session);
+    let n = messages(&mut live, &session, "review.md", "places", 4);
+    assert_note(&n[0], "h2:Rollout/li1", "Prepare", "item");
+    assert_note(&n[1], "h2:Rollout/tr2", "a 1 x", "row");
+    assert_note(&n[2], "h2:Rollout", "Rollout", "heading");
+    assert_eq!(n[3]["at"], "code1");
+    assert_eq!(n[3]["note"], "selection");
+    live.close_overlay(&session);
     assert_no_session_left(&mut live);
 }
 
 #[test]
 #[ignore = "needs a running agterm"]
-fn review_sends_the_started_note_at_the_deadline() {
+fn escape_closes_the_field_then_asks_then_closes_the_page() {
     let mut live = Live::new();
     let session = live.new_session();
-    let a = live.run(
-        "review",
-        &session,
-        SHORT,
-        Some("deadline"),
-        &["--timeout", "6"],
-    );
-    let out = output(&a, 4, "timeout");
-    let n = notes(&out);
-    assert_eq!(n.len(), 1, "wrong notes: {}", a.stdout);
-    assert_note(&n[0], "h2:Rollout/li1", "Prepare");
-    assert_eq!(n[0]["note"], "written before the deadline");
-    assert_closed(&live, &session);
-    assert_no_session_left(&mut live);
-}
-
-fn overlay_open(live: &Live, session: &str) -> bool {
-    live.session(session)
-        .is_some_and(|s| s["overlay"] == Value::Bool(true))
-}
-
-/// How long the overlay of the session stays open, from its first sight to its end.
-fn open_span(live: &Live, session: &str) -> Duration {
-    let limit = Instant::now() + Duration::from_secs(20);
-    while !overlay_open(live, session) {
-        assert!(Instant::now() < limit, "the overlay did not open");
-        sleep(Duration::from_millis(100));
-    }
-    let start = Instant::now();
-    while overlay_open(live, session) {
-        assert!(
-            start.elapsed() < Duration::from_secs(40),
-            "the overlay did not close"
-        );
-        sleep(Duration::from_millis(100));
-    }
-    start.elapsed()
-}
-
-#[test]
-#[ignore = "needs a running agterm"]
-fn review_escape_closes_the_card_then_asks_then_dismisses() {
-    let mut live = Live::new();
-    let session = live.new_session();
-    let run = live.spawn(
-        "review",
-        &session,
-        SHORT,
-        Some("escape"),
-        &["--timeout", "30"],
-    );
-    // The scenario waits between the two Escape keys. The page must stay open that long.
-    let span = open_span(&live, &session);
-    let a = live.wait(run, Duration::from_secs(20));
-    let out = output(&a, 2, "dismissed");
+    let run = live.spawn("review", &session, "live-review.md", Some("escape"), &[]);
+    live.wait_loaded(&session);
+    std::thread::sleep(Duration::from_secs(1));
+    let entry = live.session(&session).expect("the session");
+    assert_eq!(entry["overlay"], true, "the first Escape closed the page");
+    let a = live.wait(run, RUN_LIMIT);
+    output(&a, 2, "dismissed");
     assert_eq!(a.stdout, r#"{"status":"dismissed"}"#);
-    assert!(out["notes"].is_null(), "dismissed has no notes: {out}");
-    assert!(
-        span >= ESCAPE_PAUSE_MIN,
-        "the page closed after {span:?}, before the second Escape"
-    );
-    assert_no_session_left(&mut live);
-}
-
-/// The page ends after `--idle` seconds, with a queued note and without notes. The deadline rule
-/// would send only after 50 s and the run limit is 40 s, so an end in time proves the idle rule.
-/// The test session is in the background, so this also covers the hidden page.
-#[test]
-#[ignore = "needs a running agterm"]
-fn review_ends_after_the_idle_time_with_and_without_notes() {
-    let mut live = Live::new();
-    let session = live.new_session();
-    let a = live.run(
-        "review",
-        &session,
-        SHORT,
-        Some("idle"),
-        &["--idle", "4", "--timeout", "60"],
-    );
-    let out = output(&a, 4, "timeout");
-    let n = notes(&out);
-    assert_eq!(n.len(), 1, "wrong notes: {}", a.stdout);
-    assert_note(&n[0], "h2:Rollout/li1", "Prepare");
-    assert_eq!(n[0]["note"], "left in the queue");
-    assert_closed(&live, &session);
-
-    // The same session, a page without a scenario and without a note.
-    let start = Instant::now();
-    let a = live.run(
-        "review",
-        &session,
-        SHORT,
-        None,
-        &["--idle", "2", "--timeout", "60"],
-    );
-    let took = start.elapsed();
-    assert_eq!(
-        a.code,
-        Some(4),
-        "stdout: {}\nstderr: {}",
-        a.stdout,
-        a.stderr
-    );
-    assert_eq!(a.stdout, r#"{"status":"timeout"}"#);
-    assert!(
-        took >= Duration::from_secs(2),
-        "the page ended after {took:?}, before the idle time"
-    );
-    assert_closed(&live, &session);
-    assert_no_session_left(&mut live);
-}
-
-/// Typing keeps the page open past the idle time, and the idle time starts again at the last
-/// typing. The scenario writes 8 times with 1 s between the writes, longer than `--idle` 4 in
-/// all, and then stops with an open card. The deadline rule would send only after 50 s, so an
-/// end within 30 s proves the idle rule. The open card is a started text: the program closes the
-/// page and asks in a real dialog to open it again. The test cancels the dialog, as a person
-/// who does not answer, and the run ends with the timeout. The test session is in the
-/// background, so this also covers the hidden page.
-#[test]
-#[ignore = "needs a running agterm"]
-fn review_stays_open_while_typing_and_ends_after_the_idle_time() {
-    let mut live = Live::new();
-    let session = live.new_session();
-    let run = live.spawn(
-        "review",
-        &session,
-        SHORT,
-        Some("typing"),
-        &["--idle", "4", "--timeout", "60"],
-    );
-    let dialog = live.wait_dialog(&session, Duration::from_secs(30));
-    // The wall clock, to compare with the `Date.now()` of the last write in the page.
-    let end_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("the clock is before 1970")
-        .as_secs_f64()
-        * 1000.0;
-    assert!(
-        !live.has_overlay(&session),
-        "the page is still open under the dialog"
-    );
-    live.cancel_dialog(&dialog);
-    let a = live.wait(run, Duration::from_secs(10));
-    let out = output(&a, 4, "timeout");
-    let n = notes(&out);
-    assert_eq!(n.len(), 1, "wrong notes: {}", a.stdout);
-    assert_note(&n[0], "h2:Rollout/li1", "Prepare");
-    let r = report(&n[0]);
-    eprintln!("live: {r}");
-    let max_gap = number(&r, "maxGapMs");
-    assert!(
-        max_gap < 4000.0,
-        "the scenario paused {max_gap} ms between two writes, as long as the idle time: the web \
-         view slowed the timers of the hidden page, so the test proves nothing: {r}"
-    );
-    assert_eq!(
-        number(&r, "writes"),
-        8.0,
-        "the page closed while the scenario typed: {r}"
-    );
-    let typed = number(&r, "lastMs") - number(&r, "firstMs");
-    assert!(
-        typed > 4000.0,
-        "the typing lasted only {typed} ms, not longer than the idle time: {r}"
-    );
-    let after = end_ms - number(&r, "lastMs");
-    assert!(
-        (4000.0..=12000.0).contains(&after),
-        "the page ended {after} ms after the last write, not 4-12 s: {r}"
-    );
-    assert_closed(&live, &session);
-    assert_no_session_left(&mut live);
-}
-
-#[test]
-#[ignore = "needs a running agterm"]
-fn review_previews_the_plan_and_keeps_new_notes() {
-    let mut live = Live::new();
-    let session = live.new_session();
-    let a = live.run(
-        "review",
-        &session,
-        "discussion.md",
-        Some("discussion"),
-        &["--timeout", "30"],
-    );
-    let out = output(&a, 0, "reviewed");
-    let n = notes(&out);
-    let sent: Vec<_> = n.iter().map(|n| (&n["at"], &n["note"])).collect();
-    assert_eq!(sent.len(), 3);
-    assert_eq!(sent[0], (&"h2:Storage/d1".into(), &"reply".into()));
-    assert_eq!(sent[1], (&"h2:Storage/p2".into(), &"queued".into()));
-    assert_eq!(sent[2], (&"h2:Storage/p3".into(), &"draft".into()));
     assert_closed(&live, &session);
     assert_no_session_left(&mut live);
 }

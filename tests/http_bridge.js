@@ -10,11 +10,9 @@ const vm = require("node:vm");
 const [bridge, url, action] = process.argv.slice(2);
 const source = fs.readFileSync(bridge, "utf8");
 
-function load(terminal, send, ask) {
+function load(terminal, send) {
   const err = { textContent: "", style: {} };
-  const parts = { err, confirm: { hidden: false }, paused: { hidden: false }, countdown: { hidden: false } };
-  // The `ask` page has no `#confirm`.
-  if (ask) delete parts.confirm;
+  const parts = { err, paused: { hidden: false }, countdown: { hidden: false } };
   const posts = [];
   const clicks = [];
   const document = {
@@ -63,7 +61,7 @@ async function main() {
     assert.deepEqual(link, {});
   }
 
-  // A link opens beside the page, so the page keeps its notes.
+  // A link opens beside the page, so the page keeps its answer.
   const plan = load({}, () => assert.fail("a click on a link sends nothing"));
   const link = {};
   plan.click(link);
@@ -76,12 +74,10 @@ async function main() {
   for (const [value, text] of [
     [{ q1: ["redis"] }, done],
     [{ q1: [], note: '"timeout":true' }, done],
-    [{ done: true, notes: [] }, done],
     [{ timeout: true, q1: [] }, late],
-    [{ done: false, notes: [] }, late],
     [null, done],
   ]) {
-    const page = load({}, () => Promise.resolve({ ok: true }), !value || "q1" in value);
+    const page = load({}, () => Promise.resolve({ ok: true }));
     assert.ok(!page.ended());
     if (value) page.nitpick.submit(value, () => assert.fail("retry: " + page.err.textContent));
     else page.nitpick.dismiss();
@@ -92,7 +88,7 @@ async function main() {
 
   // After 3 failed automatic sends the page reports the failure. This is also the end of the time.
   const lost = load({}, (_, { body }) => Promise.resolve({ ok: body === '{"failed":true}', status: 500 }));
-  const again = () => lost.nitpick.submit({ done: false, notes: [] }, again);
+  const again = () => lost.nitpick.submit({ timeout: true, q1: [] }, again);
   again();
   await until(() => lost.ended(), "end after 3 failures");
   assert.equal(lost.posts.length, 4);

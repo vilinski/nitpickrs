@@ -49,8 +49,8 @@ later.
 
   One presenter uses a name table for both. Detection tries agterm first, then ngterm.
   The page uses the page object that exists.
-- **Waiting:** Both commands poll the terminal for the page result.
-  The page owns the countdown and can pause indefinitely.
+- **Waiting:** `ask` polls the terminal for the page result. `review` follows `20261231-live-review.md`.
+  The page of `ask` owns the countdown and can pause indefinitely.
   If the shell stops the command first, the overlay can stay open and the agent loses the answer.
 - **Signal "the agent waits for you" (R-15):** while a page of `ask` or `review` is open, the session has the
   status `blocked`, so the sidebar of the terminal shows that the agent waits for the human.
@@ -207,8 +207,8 @@ Ask page behaviour (R-3):
 ## Output format (draft)
 ```json
 {"status":"answered","a":{"q1":["redis"],"note":"only prod"}}
-{"status":"reviewed","notes":[{"at":"h2:Rollout/p3","quote":"switch DNS","note":"who owns this?"},
-                              {"at":"diagram1/node:Cache","note":"missing TTL"}]}
+{"status":"noted","notes":[{"at":"h2:Rollout/p3","quote":"switch DNS","note":"who owns this?"},
+                           {"at":"diagram1/node:Cache","note":"missing TTL"}]}
 ```
 With several questions, `a` has 1 key for each question, in the order of the file.
 A question without an answer has an empty list. There is 1 `note` for the page.
@@ -217,21 +217,9 @@ A question without an answer has an empty list. There is 1 `note` for the page.
 ```
 Locators are stable block ids (nearest heading plus block kind and number), not CSS paths.
 
-Review output (R-10):
-```json
-{"status":"reviewed","notes":[{"at":"h2:Rollout/p3","quote":"switch DNS","note":"who owns this?"}]}
-{"status":"reviewed","notes":[]}
-{"status":"timeout","notes":[{"at":"h2:Rollout/p3","quote":"switch DNS","note":"who owns this?"}]}
-{"status":"timeout"}
-{"status":"dismissed"}
-```
-- `reviewed` means that the human pressed Send. An empty `notes` list means "no remarks".
-- `timeout` has `notes` only when the human had notes at the deadline or at the end of the idle time (R-15).
-  The review is then not finished.
+Review output (R-10): see "The output" in `20261231-live-review.md`. This rule is still valid:
 - `quote` is the selected text. Without a selection it is the first 80 characters of the block.
   Whitespace runs in a quote are one space. A block without text gives no `quote`.
-- The output holds only the notes of this run.
-  The agent writes the discussion into the Markdown plan between reviews.
 
 Block addresses (`at`, R-10):
 - A heading is `h<level>:<heading text>`, for example `h2:Rollout`.
@@ -330,6 +318,8 @@ R-1 built only this step. Steps 4 and 7 followed later; the status at the top gi
 Status: done in 0.2.0.
 
 ### 4. Plan review
+The review follows `20261231-live-review.md` now, also with `--http`. This section is history where it describes the waiting, the deadline, the idle time, the queue, the note card, the time in the top bar and the options `--timeout` and `--idle`.
+
 Render markdown with `pulldown-cmark`. Give every block a stable id. JS: click a block or select
 text, open a note card, queue notes, send. Output as above. The agent keeps the discussion in the plan for the next review.
 
@@ -373,6 +363,7 @@ text, open a note card, queue notes, send. Output as above. The agent keeps the 
     `min-height: 100vh` (the panel fits the height of the page) and the sample text and script.
   - The page is one file without external resources. It does not include `assets/page.css`; only the `ask` page uses that file.
   - `assets/theme.css`, `assets/review.css`, `assets/bridge.js` and `assets/review.js` together have at most 24 500 bytes (decision of the owner: shorten the design, keep the limit; raised to 23 500 for the two color themes and to 24 500 for the HTTP bridge).
+    The live page has other files and a limit of 33 000 bytes, see `20261231-live-review.md`.
     If the space is too small, the rules for narrow windows go first and the hover colors second, never colors, fonts or spacing.
   - Where the design and the behavior of the page differ, the behavior wins: "Send without notes" stays possible,
     the note card opens directly at the block, and the queue scrolls from a fixed height.
@@ -501,7 +492,7 @@ Check first that a plugin can run a blocking process and show the page. bb on Li
 and its plugin guide was not readable on 2026-12-08, so read `docs/` and `examples/plugins/`
 in get-bb/bb before starting.
 
-bb does not run inside agterm or ngterm, so the plugin uses the HTTP presenter: `ask` and `review` have the flag `--http`.
+bb does not run inside agterm or ngterm, so `ask` and `review` have the flag `--http`. `review --http` is live and follows `20261231-live-review.md`; the text below about 1 result for each page is only for `ask`.
 
 - The flag needs no terminal session. Without the flag nothing changes.
 - When the page is ready, stderr gets the line `nitpickrs: page http://127.0.0.1:<port>/<token>/`.
@@ -510,10 +501,9 @@ bb does not run inside agterm or ngterm, so the plugin uses the HTTP presenter: 
 - `GET /<token>/` returns the page of the terminal path.
   `POST /<token>/submit` has the submitted value as its body, and `POST /<token>/close` dismisses the page.
   The first result counts. The reply goes out before the program ends.
-- There is no native dialog, so the end of the time ends the run. `review` still returns its notes.
+- There is no native dialog, so the end of the time ends the run.
 - The page owns the countdown. If nobody opens the page, or if it is closed before a result, the program waits until the caller stops it.
 - Each open copy of the page has its own countdown, and the first result counts. So open the address in only 1 place at a time.
-- A link in a plan opens in a new tab, so the page keeps the notes.
 - After the result, the page shows "Done. You can close this page.", or "The time is up. You can close this page." after an automatic send.
   It hides the countdown and takes no more input, because the program cannot close it.
 

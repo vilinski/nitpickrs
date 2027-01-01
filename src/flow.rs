@@ -1,4 +1,4 @@
-//! The ask and review flow: open a page, poll until the human answers or the page sends its value.
+//! The flow of `ask`: open a page, poll until the human answers or the page sends its value.
 //!
 //! The page owns the countdown: it sends a timeout value at the end of the time.
 //! The program has no timer of its own; the agent sets its own shell limit.
@@ -8,13 +8,10 @@
 use std::thread::sleep;
 use std::time::Duration;
 
-use crate::answer::{AnswerError, Outcome, Submit, parse_ask, parse_review};
+use crate::answer::{AnswerError, Outcome, Submit, parse_ask};
 use crate::presenter::{PageState, PresentError, Presenter};
 
-/// Parses the value that a page submits.
-type Parse<'a> = &'a dyn Fn(&str) -> Result<Submit, AnswerError>;
-
-/// Why `ask` or `review` ended without an outcome.
+/// Why `ask` ended without an outcome.
 #[derive(Debug, thiserror::Error)]
 pub enum FlowError {
     /// The page could not be shown or read.
@@ -50,39 +47,10 @@ pub fn ask(
     questions: usize,
     interval: Duration,
 ) -> Result<Outcome, FlowError> {
-    run(p, &render, interval, &|value| parse_ask(value, questions))
-}
-
-/// Opens the review page and waits for the notes of the human.
-///
-/// `render` makes the page. It gets `None` for the first page and the kept notes
-/// for a page that opens again after the end of the time.
-///
-/// # Errors
-///
-/// Returns [`FlowError`] when a page cannot be opened or read, or when its value is invalid.
-pub fn review(
-    p: &mut impl Presenter,
-    render: impl Fn(Option<&str>) -> String,
-    interval: Duration,
-) -> Result<Outcome, FlowError> {
-    run(p, &render, interval, &parse_review)
-}
-
-/// Opens the first page, then runs the rounds.
-///
-/// After the first page opened, the session shows the status `blocked`. The earlier status
-/// comes back on every end, also after an error. When the first page cannot be opened,
-/// no status is touched.
-fn run(
-    p: &mut impl Presenter,
-    render: &impl Fn(Option<&str>) -> String,
-    interval: Duration,
-    parse: Parse<'_>,
-) -> Result<Outcome, FlowError> {
     let page = p.open(&render(None))?;
+    // The earlier status comes back on every end, also after an error.
     p.signal_waiting();
-    let result = rounds(p, render, page, interval, parse);
+    let result = rounds(p, &render, page, questions, interval);
     p.clear_waiting();
     result
 }
@@ -93,23 +61,13 @@ fn rounds(
     p: &mut impl Presenter,
     render: &impl Fn(Option<&str>) -> String,
     mut page: String,
+    questions: usize,
     interval: Duration,
-    parse: Parse<'_>,
 ) -> Result<Outcome, FlowError> {
     loop {
-        let submit = wait_page(p, &page, interval, parse)?;
+        let submit = wait_page(p, &page, questions, interval)?;
         match submit.kept {
-            Some(kept) if p.ask_again() => match p.open(&render(Some(&kept))) {
-                Ok(next) => page = next,
-                Err(error) if matches!(&submit.outcome, Outcome::Timeout { notes } if !notes.is_empty()) =>
-                {
-                    eprintln!(
-                        "nitpickrs: cannot reopen review: {error}. Returning the captured notes."
-                    );
-                    return Ok(submit.outcome);
-                }
-                Err(error) => return Err(error.into()),
-            },
+            Some(kept) if p.ask_again() => page = p.open(&render(Some(&kept)))?,
             _ => return Ok(submit.outcome),
         }
     }
@@ -127,8 +85,8 @@ fn rounds(
 fn wait_page(
     p: &mut impl Presenter,
     page: &str,
+    questions: usize,
     interval: Duration,
-    parse: Parse<'_>,
 ) -> Result<Submit, FlowError> {
     loop {
         let state = p.poll(page).inspect_err(|_| {
@@ -142,7 +100,7 @@ fn wait_page(
                         "terminal rejected the page answer three times".into(),
                     )))
                 } else {
-                    parse(&value).map_err(FlowError::Answer)
+                    parse_ask(&value, questions).map_err(FlowError::Answer)
                 };
                 p.close_overlay(page);
                 p.close(page);

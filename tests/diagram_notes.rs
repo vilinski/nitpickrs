@@ -43,11 +43,9 @@ fn preview_has_no_note_targets_and_distinct_svg_ids() {
     let plan =
         nitpickrs::markdown::discussion::review(include_str!("fixtures/live-diagram-notes.md"))
             .unwrap();
-    let page = nitpickrs::review::render("Plan", &plan, 60, 30, None);
-    let (review, preview) = page.split_once("<div id=\"clean\">").unwrap();
+    let (review, preview) = (plan.document.html, plan.preview.unwrap());
     assert!(review.contains("data-at=\"h2:Flow/diagram1/node:Draft\""));
     assert!(review.contains("</svg></div><details data-at=\"h2:Flow/d1\""));
-    let preview = preview.split_once("<div id=\"card\"").unwrap().0;
     assert!(preview.contains("<svg"));
     assert!(!preview.contains("data-at="));
     assert!(!preview.contains("<details"));

@@ -15,8 +15,8 @@ const CSS: &str = include_str!("../assets/page.css");
 const BRIDGE_JS: &str = include_str!("../assets/bridge.js");
 const JS: &str = include_str!("../assets/page.js");
 
-/// The icons of the time on both pages: the clock and the pause. The box takes no room.
-pub(crate) const TIME_ICONS: &str = concat!(
+/// The icons of the time: the clock and the pause. The box takes no room.
+const TIME_ICONS: &str = concat!(
     "<svg style=\"position:absolute;width:0;height:0\" aria-hidden=\"true\">\n",
     "<symbol id=\"i-clock\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" ",
     "stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
@@ -28,17 +28,16 @@ pub(crate) const TIME_ICONS: &str = concat!(
     "</svg>\n",
 );
 
-/// The time of both pages: a button that pauses the count. The page script shows it when a
+/// The time: a button that pauses the count. The page script shows it when a
 /// terminal runs the page and the page has a time. The line under it tells how to go on.
-pub(crate) const TIME: &str = concat!(
+const TIME: &str = concat!(
     "<button type=\"button\" id=\"countdown\" title=\"Pause or continue the time\" hidden>",
     "<svg aria-hidden=\"true\"><use href=\"#i-clock\"/></svg>",
     "<span id=\"countdown-text\"></span></button>",
 );
 
 /// The line that shows while the time is paused.
-pub(crate) const PAUSED: &str =
-    "<div id=\"paused\" hidden>Paused. Click the time to continue.</div>\n";
+const PAUSED: &str = "<div id=\"paused\" hidden>Paused. Click the time to continue.</div>\n";
 
 /// Escapes text for HTML text and attribute values.
 pub(crate) fn escape(s: &str) -> String {

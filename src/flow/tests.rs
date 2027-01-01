@@ -1,7 +1,6 @@
-//! Unit tests of the ask and review flow.
+//! Unit tests of the flow of `ask`.
 
 use super::*;
-use crate::answer::Note;
 use std::collections::VecDeque;
 
 /// A presenter that plays back page states and dialog answers, and records every call.
@@ -73,18 +72,7 @@ fn submitted(value: &str) -> PageState {
     PageState::Submitted(value.into())
 }
 
-fn note(at: &str, text: &str) -> Note {
-    Note {
-        at: at.into(),
-        quote: None,
-        note: text.into(),
-    }
-}
-
 const ASK_TIME_UP_WITH_TEXT: &str = r#"{"timeout":true,"q1":["b"],"note":"half"}"#;
-const REVIEW_TIME_UP_WITH_DRAFT: &str =
-    r#"{"done":false,"notes":[{"at":"L1","note":"a"},{"at":"L2","note":"half"}],"draft":1}"#;
-
 #[test]
 fn answered_after_two_open_states() {
     let mut f = Fake::new(vec![
@@ -116,26 +104,19 @@ fn answered_after_two_open_states() {
 
 #[test]
 fn dismissed_removes_files_but_sends_no_overlay_close() {
-    for run_review in [false, true] {
-        let mut f = Fake::new(vec![PageState::Dismissed]);
-        let o = if run_review {
-            review(&mut f, render, NONE)
-        } else {
-            ask(&mut f, render, 1, NONE)
-        }
-        .unwrap();
-        assert_eq!(o, Outcome::Dismissed);
-        assert_eq!(
-            f.calls,
-            [
-                "open p1",
-                "signal_waiting",
-                "poll p1",
-                "close p1",
-                "clear_waiting"
-            ]
-        );
-    }
+    let mut f = Fake::new(vec![PageState::Dismissed]);
+    let o = ask(&mut f, render, 1, NONE).unwrap();
+    assert_eq!(o, Outcome::Dismissed);
+    assert_eq!(
+        f.calls,
+        [
+            "open p1",
+            "signal_waiting",
+            "poll p1",
+            "close p1",
+            "clear_waiting"
+        ]
+    );
 }
 
 mod timer;
@@ -171,13 +152,6 @@ fn a_failed_reopen_gives_the_status_back_and_is_returned() {
             self.0.ask_again()
         }
     }
-    let mut r = Once(Fake::new(vec![submitted(REVIEW_TIME_UP_WITH_DRAFT)]).again(&[true]));
-    assert_eq!(
-        review(&mut r, render, NONE).unwrap(),
-        Outcome::Timeout {
-            notes: vec![note("L1", "a"), note("L2", "half")]
-        }
-    );
     let mut p = Once(Fake::new(vec![submitted(ASK_TIME_UP_WITH_TEXT)]).again(&[true]));
     let e = ask(&mut p, render, 1, NONE).unwrap_err();
     assert_eq!(e.exit_code(), 3);
@@ -186,45 +160,28 @@ fn a_failed_reopen_gives_the_status_back_and_is_returned() {
 
 #[test]
 fn poll_error_gives_the_status_back_and_is_returned() {
-    for run_review in [false, true] {
-        let mut f = Fake::with(vec![Err(PresentError::Failed("gone".into()))]);
-        let e = if run_review {
-            review(&mut f, render, NONE)
-        } else {
-            ask(&mut f, render, 1, NONE)
-        }
-        .unwrap_err();
-        assert!(matches!(&e, FlowError::Present(PresentError::Failed(m)) if m == "gone"));
-        assert_eq!(e.exit_code(), 1);
-        assert_eq!(
-            f.calls,
-            [
-                "open p1",
-                "signal_waiting",
-                "poll p1",
-                "close_overlay p1",
-                "close p1",
-                "clear_waiting"
-            ]
-        );
-    }
+    let mut f = Fake::with(vec![Err(PresentError::Failed("gone".into()))]);
+    let e = ask(&mut f, render, 1, NONE).unwrap_err();
+    assert!(matches!(&e, FlowError::Present(PresentError::Failed(m)) if m == "gone"));
+    assert_eq!(e.exit_code(), 1);
+    assert_eq!(
+        f.calls,
+        [
+            "open p1",
+            "signal_waiting",
+            "poll p1",
+            "close_overlay p1",
+            "close p1",
+            "clear_waiting"
+        ]
+    );
 }
 
 #[test]
 fn invalid_value_closes_gives_the_status_back_and_is_returned() {
-    for (run_review, value) in [
-        (false, "not json"),
-        (false, r#"{"timeout":true}"#),
-        (true, "not json"),
-        (true, r#"{"q1":[]}"#),
-    ] {
+    for value in ["not json", r#"{"timeout":true}"#] {
         let mut f = Fake::new(vec![submitted(value)]).again(&[true]);
-        let e = if run_review {
-            review(&mut f, render, NONE)
-        } else {
-            ask(&mut f, render, 1, NONE)
-        }
-        .unwrap_err();
+        let e = ask(&mut f, render, 1, NONE).unwrap_err();
         assert!(matches!(e, FlowError::Answer(_)), "{value}");
         assert_eq!(e.exit_code(), 1);
         assert_eq!(
@@ -240,22 +197,6 @@ fn invalid_value_closes_gives_the_status_back_and_is_returned() {
             "{value}"
         );
     }
-}
-
-#[test]
-fn review_done_true_is_reviewed() {
-    let mut f = Fake::new(vec![
-        PageState::Open,
-        submitted(r#"{"done":true,"notes":[{"at":"L1","note":"n"}]}"#),
-    ]);
-    let o = review(&mut f, render, NONE).unwrap();
-    assert_eq!(
-        o,
-        Outcome::Reviewed {
-            notes: vec![note("L1", "n")]
-        }
-    );
-    assert_eq!(o.exit_code(), 0);
 }
 
 #[test]
@@ -284,19 +225,12 @@ fn open_error_is_returned_and_touches_no_status() {
             unreachable!()
         }
     }
-    for run_review in [false, true] {
-        let mut p = Bad { calls: Vec::new() };
-        let e = if run_review {
-            review(&mut p, render, NONE)
-        } else {
-            ask(&mut p, render, 1, NONE)
-        }
-        .unwrap_err();
-        assert!(matches!(
-            &e,
-            FlowError::Present(PresentError::Unavailable(m)) if m == "taken"
-        ));
-        assert_eq!(e.exit_code(), 3);
-        assert_eq!(p.calls, ["open"]);
-    }
+    let mut p = Bad { calls: Vec::new() };
+    let e = ask(&mut p, render, 1, NONE).unwrap_err();
+    assert!(matches!(
+        &e,
+        FlowError::Present(PresentError::Unavailable(m)) if m == "taken"
+    ));
+    assert_eq!(e.exit_code(), 3);
+    assert_eq!(p.calls, ["open"]);
 }

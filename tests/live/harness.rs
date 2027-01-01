@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::control::{ctl, find_session, stop_servers, which};
+
 const PRELUDE_JS: &str = include_str!("prelude.js");
 const SCENARIO_JS: &str = include_str!("scenario.js");
 const REVIEW_SCENARIO_JS: &str = include_str!("review_scenario.js");
@@ -23,8 +25,16 @@ const REALIZED_LIMIT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(200);
 
 /// The wrapper that goes first in `PATH`. For each argument after `--html` it appends the
-/// scenario file to that page file, then it runs the real program.
+/// scenario file to that page file, then it runs the real program. An address after `--url` goes
+/// through the proxy of the test, which adds the scenario.
 const WRAPPER: &str = "#!/bin/sh
+if [ \"$4\" = \"--url\" ] && [ -n \"$NP_LIVE_PROXY\" ]; then
+  rest=\"${5#http://}\"
+  printf '%s' \"${rest%%/*}\" > \"$NP_LIVE_TARGET\"
+  url=\"http://$NP_LIVE_PROXY/${rest#*/}\"
+  shift 5
+  set -- session overlay open --url \"$url\" \"$@\"
+fi
 prev=\"\"
 for a in \"$@\"; do
   if [ \"$prev\" = \"--html\" ] && [ -n \"$NP_LIVE_SCENARIO\" ]; then
@@ -65,48 +75,6 @@ pub struct Live {
 /// The path of a file in `tests/fixtures`.
 pub fn fixture_path(name: &str) -> String {
     format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
-}
-
-/// Finds a program in `PATH`.
-fn which(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|d| d.join(name))
-        .find(|p| p.is_file())
-}
-
-/// Runs the real `agtermctl` with `--json` and returns the `result` of its reply.
-fn ctl(real: &Path, args: &[&str]) -> Result<Value, String> {
-    let out = Command::new(real)
-        .args(args)
-        .arg("--json")
-        .output()
-        .map_err(|e| format!("cannot run agtermctl: {e}"))?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let reply: Value = serde_json::from_str(text.trim()).map_err(|e| {
-        format!(
-            "agtermctl {args:?}: no JSON reply ({e}): {text} {}",
-            String::from_utf8_lossy(&out.stderr)
-        )
-    })?;
-    if reply["ok"] == Value::Bool(true) {
-        Ok(reply["result"].clone())
-    } else {
-        Err(format!("agtermctl {args:?} failed: {reply}"))
-    }
-}
-
-/// The object with this id and a `realized` field, at any depth.
-fn find_session(node: &Value, id: &str) -> Option<Value> {
-    match node {
-        Value::Object(map) => {
-            if map.get("id").and_then(Value::as_str) == Some(id) && map.contains_key("realized") {
-                return Some(node.clone());
-            }
-            map.values().find_map(|v| find_session(v, id))
-        }
-        Value::Array(items) => items.iter().find_map(|v| find_session(v, id)),
-        _ => None,
-    }
 }
 
 impl Live {
@@ -256,6 +224,15 @@ impl Live {
             .to_string()
     }
 
+    /// The copy of a fixture that a live review can edit. The first use makes it.
+    pub fn plan(&self, fixture: &str) -> PathBuf {
+        let path = self.dir.join(fixture);
+        if !path.exists() {
+            fs::copy(fixture_path(fixture), &path).expect("copy the plan");
+        }
+        path
+    }
+
     /// Starts `nitpickrs COMMAND FIXTURE ARGS...` against `session`. `command` is `ask` or
     /// `review`, and it picks the scenario script. `mode` is the mode of that script, or `None`
     /// for a page without a script. Returns the handle for `wait`.
@@ -282,7 +259,11 @@ impl Live {
         );
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_nitpickrs"));
         cmd.arg(command)
-            .arg(fixture_path(fixture))
+            .arg(if command == "review" {
+                self.plan(fixture)
+            } else {
+                fixture_path(fixture).into()
+            })
             .args(args)
             .env("PATH", path)
             .env("AGTERM_ENABLED", "1")
@@ -295,6 +276,7 @@ impl Live {
             .env_remove("NGTERM_SESSION_ID")
             .env_remove("NGTERM_PANE_ID")
             .env_remove("NP_LIVE_SCENARIO")
+            .env_remove("NP_LIVE_PROXY")
             .stdin(Stdio::null())
             .stdout(fs::File::create(&out).expect("create the stdout file"))
             .stderr(fs::File::create(&err).expect("create the stderr file"));
@@ -307,9 +289,16 @@ impl Live {
             let js = format!("{PRELUDE_JS}{template}")
                 .replace(SESSION_PLACEHOLDER, session)
                 .replace(MODE_PLACEHOLDER, mode);
-            let file = self.dir.join(format!("scenario-{n}.html"));
-            fs::write(&file, format!("<script>\n{js}</script>\n")).expect("write the scenario");
-            cmd.env("NP_LIVE_SCENARIO", file);
+            let script = format!("<script>\n{js}</script>\n");
+            if command == "review" {
+                let target = self.dir.join(format!("target-{n}"));
+                cmd.env("NP_LIVE_TARGET", &target)
+                    .env("NP_LIVE_PROXY", super::proxy::start(target, script));
+            } else {
+                let file = self.dir.join(format!("scenario-{n}.html"));
+                fs::write(&file, script).expect("write the scenario");
+                cmd.env("NP_LIVE_SCENARIO", file);
+            }
         }
         let child = cmd.spawn().expect("start nitpickrs");
         self.runs.push(Running { child, out, err });
@@ -461,6 +450,7 @@ impl Live {
         self.runs.clear();
         let mut left = Vec::new();
         for id in std::mem::take(&mut self.sessions) {
+            stop_servers(&id);
             let _ = ctl(&self.real, &["session", "close", "--target", &id]);
             let end = Instant::now() + Duration::from_secs(5);
             while self.lookup(&id).ok().flatten().is_some() && Instant::now() < end {

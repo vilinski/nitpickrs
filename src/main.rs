@@ -1,5 +1,6 @@
 //! The `nitpickrs` command line.
 
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -7,8 +8,9 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use nitpickrs::answer::Outcome;
 use nitpickrs::flow::{self, FlowError};
-use nitpickrs::presenter::{self, HttpPresenter, TerminalPresenter};
-use nitpickrs::{markdown::discussion, page, question, review};
+use nitpickrs::live::Printed;
+use nitpickrs::presenter::{self, HttpPresenter, PresentError, TerminalPresenter};
+use nitpickrs::{live, markdown::discussion, page, question};
 
 mod clean;
 
@@ -53,25 +55,28 @@ enum Cmd {
         #[arg(long)]
         http: bool,
     },
-    /// Show a markdown file in the terminal overlay, collect notes and print them as JSON
+    /// Discuss a markdown file with the user on a page that stays open.
+    /// The command ends when the user commits messages and prints them as 1 line of JSON with
+    /// `"status":"noted"`. Edit the file and run the same command again: the open page shows the
+    /// new text. `reviewed` means that the user approved, `dismissed` that the user closed the page.
     Review {
         /// The markdown file
         file: PathBuf,
-        /// Countdown in seconds. Changing a note restarts it.
-        /// Click the time to pause or continue. A round lasts at most the larger
-        /// of this value and 600 seconds, excluding pauses. When time runs out
-        /// with text in progress, you have 30 seconds to reopen the page with your text.
-        #[arg(long, default_value_t = 600)]
-        timeout: u64,
-        /// Seconds without typing, clicking, selecting or scrolling until the page sends
-        /// its notes. A draft gives you 30 seconds to reopen the page.
-        #[arg(long, default_value_t = 240, value_parser = clap::value_parser!(u64).range(1..))]
-        idle: u64,
         /// Serve the page on 127.0.0.1 instead of the terminal overlay. Needs no terminal
-        /// session. The line `nitpickrs: page <url>` on stderr has the address. Open it in only
-        /// 1 place at a time. Send, Escape or the end of the time on the open page ends the
-        /// command. If nobody opens the page, or it is closed before that, no limit
-        /// ends the command: the caller must stop it.
+        /// session. Each call prints the line `nitpickrs: page <url>` on stderr, until the review
+        /// is over. Each address works for 1 request only, and a second request ends the review.
+        /// The page stays open between the calls, so open a new address only if the page is not open.
+        /// The review ends with `dismissed` about 5 seconds after the user closed the page. It can
+        /// take 10 minutes if the browser had stopped the page in the background.
+        #[arg(long)]
+        http: bool,
+    },
+    /// The server of a live review. `review` starts it.
+    #[command(hide = true)]
+    ServeReview {
+        /// The full path of the markdown file
+        file: PathBuf,
+        /// The caller shows the page
         #[arg(long)]
         http: bool,
     },
@@ -93,6 +98,12 @@ impl Failure {
     }
 }
 
+impl From<PresentError> for Failure {
+    fn from(e: PresentError) -> Self {
+        Self::new(format!("nitpickrs: {e}"), e.exit_code())
+    }
+}
+
 impl From<FlowError> for Failure {
     fn from(e: FlowError) -> Self {
         Self::new(format!("nitpickrs: {e}"), e.exit_code())
@@ -108,14 +119,7 @@ fn main() -> ExitCode {
             return ExitCode::from(u8::from(err.use_stderr()));
         }
     };
-    let printed = run(cli.command).and_then(|outcome| {
-        let json = outcome
-            .to_json()
-            .map_err(|e| Failure::new(format!("nitpickrs: cannot write the result: {e}"), 1))?;
-        println!("{json}");
-        Ok(outcome.exit_code())
-    });
-    match printed {
+    match run(cli.command) {
         Ok(code) => ExitCode::from(code),
         Err(f) => {
             eprintln!("{}", f.message);
@@ -143,29 +147,43 @@ fn read_input(file: &Path) -> Result<String, Failure> {
         .map_err(|e| Failure::new(format!("nitpickrs: cannot read {}: {e}", file.display()), 1))
 }
 
-fn run(cmd: Cmd) -> Result<Outcome, Failure> {
-    match cmd {
+/// Writes the output of a command.
+fn print(printed: &Printed) -> io::Result<()> {
+    if let Some(warning) = &printed.warning {
+        eprintln!("nitpickrs: {warning}");
+    }
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "{}", printed.line)?;
+    stdout.flush()
+}
+
+/// Runs a command, prints its output and returns the exit code.
+fn run(cmd: Cmd) -> Result<u8, Failure> {
+    let outcome = match cmd {
+        Cmd::ServeReview { file, http } => {
+            let terminal = if http {
+                None
+            } else {
+                Some(terminal_presenter()?)
+            };
+            return live::serve(&file, terminal)
+                .map(|()| 0)
+                .map_err(|e| Failure::file(&file, e));
+        }
+        Cmd::Review { file, http } => {
+            // An invalid plan ends this call only. An open page keeps its last valid version.
+            discussion::review(&read_input(&file)?).map_err(|e| Failure::file(&file, e))?;
+            let terminal = if http {
+                None
+            } else {
+                Some(terminal_presenter()?)
+            };
+            let session = terminal.as_ref().map(TerminalPresenter::session);
+            return Ok(live::review(&file, session, print)?);
+        }
         Cmd::Clean { file } => {
             clean::run(&file).map_err(|e| Failure::file(&file, e))?;
-            Ok(Outcome::Cleaned)
-        }
-        Cmd::Review {
-            file,
-            timeout,
-            idle,
-            http,
-        } => {
-            let src = read_input(&file)?;
-            let plan = discussion::review(&src).map_err(|e| Failure::file(&file, e))?;
-            let title = file
-                .file_name()
-                .map_or_else(|| file.to_string_lossy(), |n| n.to_string_lossy());
-            let render = |kept: Option<&str>| review::render(&title, &plan, timeout, idle, kept);
-            Ok(if http {
-                flow::review(&mut HttpPresenter::new(), render, POLL_INTERVAL)
-            } else {
-                flow::review(&mut terminal_presenter()?, render, POLL_INTERVAL)
-            }?)
+            Outcome::Cleaned
         }
         Cmd::Ask {
             file,
@@ -177,11 +195,19 @@ fn run(cmd: Cmd) -> Result<Outcome, Failure> {
             let questions = question::parse_in(&src, dir).map_err(|e| Failure::file(&file, e))?;
             let count = questions.len();
             let render = |kept: Option<&str>| page::render(&questions, timeout, kept);
-            Ok(if http {
+            if http {
                 flow::ask(&mut HttpPresenter::new(), render, count, POLL_INTERVAL)
             } else {
                 flow::ask(&mut terminal_presenter()?, render, count, POLL_INTERVAL)
-            }?)
+            }?
         }
-    }
+    };
+    let failed = |e: io::Error| Failure::new(format!("nitpickrs: cannot write the result: {e}"), 1);
+    let printed = Printed {
+        line: outcome.to_json().map_err(|e| failed(e.into()))?,
+        code: outcome.exit_code(),
+        warning: None,
+    };
+    print(&printed).map_err(failed)?;
+    Ok(printed.code)
 }

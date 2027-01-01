@@ -8,6 +8,7 @@ The agent keeps discussions in the plan and runs `clean` after approval.
 ## Read first
 
 - `docs/plans/20261209-nitpickrs-mvp.md` holds the decisions, the formats and the open steps. Read the part for your task before you change code.
+- `docs/plans/20261231-live-review.md` holds the protocol of the live review: the calls, the server and the life of a message.
 - `docs/design/review-page.html` is the design reference of the review page. Do not change the look on your own idea.
 
 ## Layout
@@ -18,14 +19,16 @@ The agent keeps discussions in the plan and runs `clean` after approval.
 | `src/question.rs`, `src/page.rs` | The input format of `ask` and its page |
 | `src/question/option.rs`, `src/question/picture.rs`, `src/question/tests.rs` | The options with their indented lines, the pictures with their limits, and the unit tests of the parser |
 | `src/markdown/fence.rs`, `src/markdown/list.rs`, `src/markdown/table.rs` | The code fences for the parser of `ask`, and the lists and tables of the renderer |
-| `src/markdown.rs`, `src/review.rs` | The Markdown renderer with block addresses and the review page |
+| `src/markdown.rs`, `src/review.rs` | The Markdown renderer with block addresses, and the page of a review |
+| `src/live.rs`, `src/live/state.rs`, `src/live/place.rs`, `src/live/screen.rs`, `src/live/server.rs`, `src/live/server/call.rs`, `src/live/client.rs`, `src/live/registry.rs` | The live review: the messages and their rules, the places of the messages after an edit, the place of the page (overlay or web view of the caller), the server process, the requests of the calls, the call of the agent, and the file that leads a later call to the server |
+| `src/wire.rs` | The HTTP parts that `ask --http` and the live review share |
 | `src/markdown/discussion.rs`, `src/clean.rs` | Discussion markers, preview and cleanup of the plan in place |
 | `src/markdown/mermaid.rs`, `src/diagram.rs`, `src/diagram/address.rs`, `src/diagram/clean.rs`, `src/diagram/shape.rs`, `src/diagram/theme.rs` | Mermaid blocks: the render to an inline SVG, the addresses of nodes and edges, the cleaner of the SVG, the shapes of the nodes and the colors of the design |
 | `src/diagram/repair.rs`, `src/diagram/repair/end_markers.rs`, `src/diagram/repair/label_gap.rs`, `src/diagram/repair/arrow_end.rs`, `src/diagram/repair/labels.rs` | The repairs of the layout before the draw: the state end dots, the gap beside a flowchart label, the end of a flowchart arrow, and the labels that touch |
-| `src/presenter.rs` | The calls to `agtermctl` and `ngtermctl` |
-| `src/presenter/http.rs` | The server of `--http`: the page on 127.0.0.1 for a caller without a terminal |
+| `src/presenter.rs`, `src/presenter/overlay.rs` | The calls to `agtermctl` and `ngtermctl`, and the options of the overlay |
+| `src/presenter/http.rs` | The server of `ask --http`: the page on 127.0.0.1 for a caller without a terminal |
 | `src/flow.rs`, `src/answer.rs` | The wait for the answer and the output JSON |
-| `assets/` | The scripts and styles of the pages. They are built into the program |
+| `assets/` | The scripts and styles of the pages. They are built into the program. `page.js` and `page.css` are for `ask`. `live.js`, `blocks.js` and `review.css` are for `review`. Both use `bridge.js` and `theme.css` |
 | `tests/` | Tests of the command line, the pages (with Node.js) and, in `tests/live/`, the real terminal |
 
 ## Checks

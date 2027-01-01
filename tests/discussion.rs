@@ -1,7 +1,6 @@
 //! Review and clean the same Markdown plan.
 
 use nitpickrs::markdown::discussion::{Error, clean, review};
-use nitpickrs::review::render;
 use std::fs;
 use std::process::Command;
 
@@ -44,24 +43,13 @@ fn the_discussions_have_addresses_and_preview_matches_cleanup() {
         doc.html
             .contains("<details open data-at=\"h2:Storage/d2\" data-q=\"")
     );
-    assert_eq!(
-        doc.html
-            .matches("<button class=\"reply\" type=\"button\">Reply</button></details>")
-            .count(),
-        2
-    );
+    // The script of the page adds the field for a reply.
+    assert!(!doc.html.contains("Reply"));
     assert!(!doc.html.contains("nitpickrs:"));
-    let html = render("Plan", &plan, 60, 30, None);
-    let preview = html
-        .split_once("<div id=\"clean\">")
-        .unwrap()
-        .1
-        .split_once("<div id=\"card\"")
-        .unwrap()
-        .0;
+    let preview = plan.preview.as_deref().unwrap();
     assert!(preview.contains("<p>Keep logs for 3 days.</p>"));
     assert!(!preview.contains("7 days"));
-    assert!(!preview.contains("details") && !preview.contains("Reply"));
+    assert!(!preview.contains("details"));
     assert!(!preview.contains("data-at="));
     assert!(matches!(clean(PLAN), Err(Error::Open(13))));
     let resolved = resolved();
@@ -85,7 +73,7 @@ fn keeps_author_text_and_examples_verbatim() {
     assert_eq!(clean(src).unwrap(), src);
     let plan = review(src).unwrap();
     assert_eq!(plan.document, nitpickrs::markdown::render(src));
-    assert!(!render("Plan", &plan, 60, 30, None).contains("id=\"preview\""));
+    assert_eq!(plan.preview, None);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 const nitpick=(()=>{
 "use strict";
-// `nitpickrs --http`: no terminal, so submit and close are POSTs beside the page.
+// `nitpickrs ask --http`: no terminal, so submit and close are POSTs beside the page.
 let gone=false;
 const web={ request(cmd, o) {
 	const to=cmd.split(".")[2];
@@ -9,9 +9,9 @@ const web={ request(cmd, o) {
 	return fetch(to, { method: "POST", body: o.args.value }).then((r)=>{
 		if (!r.ok) throw "HTTP " + r.status;
 		const v=JSON.parse(o.args.value || "{}");
-		show((v.timeout || v.failed || v.done === false ? "The time is up." : "Done.") + " You can close this page.");
+		show((v.timeout || v.failed ? "The time is up." : "Done.") + " You can close this page.");
 		$("err").style.color = "inherit";
-		["confirm", "paused", "countdown"].forEach((id)=>{ if ($(id)) $(id).hidden = true; });
+		["paused", "countdown"].forEach((id)=>{ if ($(id)) $(id).hidden = true; });
 		document.body.inert = true;
 	}).catch((e)=>{ gone = false; throw e; });
 } };
@@ -39,8 +39,8 @@ const dismiss=()=>call("session.overlay.close", {}, "close the page", "Close fai
 let failures=0;
 function submit(v, retry) {
 	const cmd="session.overlay.submit";
-	call(cmd, {value:JSON.stringify(v)}, v.q1 ? "send the answer" : "send the notes", "Send failed: ", ()=>{
-		if ((v.timeout || v.done === false) && ++failures === 3)
+	call(cmd, {value:JSON.stringify(v)}, "send the answer", "Send failed: ", ()=>{
+		if (v.timeout && ++failures === 3)
 			call(cmd, {value:'{"failed":true}'}, "", "", dismiss);
 		else retry();
 	});
@@ -85,11 +85,8 @@ function watchSize() {
 	on(window, "resize", fit);
 }
 
-function clock(box, end, ask) {
+function clock(box, end) {
 	const t=+(box.getAttribute("data-timeout") ?? Infinity);
-	const i=+box.getAttribute("data-idle");
-	const due=(t - (ask ? 0 : Math.min(10, t / 2))) * 1e3;
-	const idle=i > 0 ? i * 1e3 : Infinity;
 	const hard=Math.max(t, 600) * 1e3;
 	const chip=$("countdown");
 	const pn=()=>performance.now();
@@ -97,13 +94,10 @@ function clock(box, end, ask) {
 	let at=-1;
 	const now=()=>(at < 0 ? pn() : at) - shift;
 	const start=now();
-	let last=start, act = start;
-	const left=()=>Math.min(last + due, act + idle, start + hard) - now();
-	const change=()=>{ if (left() > 0) last = act = now(); };
-	if (!host || Math.min(due, idle) === Infinity) return change;
-	"keydown input mousedown selectionchange scroll wheel".split(" ").forEach((type)=>{
-		on(document, type, (e)=>{ if (at < 0 && left() > 0 && !chip.contains(e.target)) act = now(); }, { capture: true, passive: true });
-	});
+	let last=start;
+	const left=()=>Math.min(last + t * 1e3, start + hard) - now();
+	const change=()=>{ if (left() > 0) last = now(); };
+	if (!host || t === Infinity) return change;
 	const tick=()=>{
 		const s=Math.max(0, Math.ceil(left() / 1e3));
 		$("countdown-text").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + (at < 0 ? " left" : " paused");

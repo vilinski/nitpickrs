@@ -8,7 +8,7 @@
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,10 +16,12 @@ use serde::Deserialize;
 
 mod dialog;
 mod http;
+mod overlay;
 mod tree;
 
 pub use dialog::ASK_AGAIN_SECS;
 pub use http::HttpPresenter;
+pub(crate) use http::announce;
 
 /// The names that differ between agterm and ngterm.
 #[derive(Debug, PartialEq, Eq)]
@@ -290,58 +292,6 @@ impl<R: Runner> TerminalPresenter<R> {
             }
         })
     }
-
-    /// Runs `overlay open` and reads the page id from its output.
-    fn open_overlay(&self, file: &Path) -> Result<String, PresentError> {
-        let args = vec![
-            "session".to_string(),
-            "overlay".into(),
-            "open".into(),
-            "--html".into(),
-            file.to_string_lossy().into_owned(),
-            "--js".into(),
-            "--size-percent".into(),
-            PANEL_SIZE_PERCENT.into(),
-            "--width".into(),
-            PANEL_WIDTH.into(),
-            "--json".into(),
-            "--target".into(),
-            self.session.clone(),
-        ];
-        let out = self.run(&args)?;
-        // With `--json` an error is printed as JSON on stdout, so read stdout whatever
-        // the exit code is.
-        let reply = serde_json::from_str::<Reply<OpenResult>>(out.stdout.trim());
-        if out.success {
-            return match reply {
-                Ok(Reply {
-                    ok: Some(true) | None,
-                    result: Some(r),
-                    ..
-                }) => Ok(r.page_id),
-                Ok(_) => Err(PresentError::Failed(format!(
-                    "overlay open failed: {}",
-                    failure_text(reply.as_ref().ok(), &out)
-                ))),
-                Err(e) => Err(PresentError::Failed(format!(
-                    "unexpected overlay open output: {e}"
-                ))),
-            };
-        }
-        let err = failure_text(reply.as_ref().ok(), &out);
-        let slot_taken = [err.as_str(), out.stderr.as_str(), out.stdout.as_str()]
-            .iter()
-            .any(|t| t.contains("overlay already open") || t.contains("overlay hidden"));
-        Err(if slot_taken {
-            PresentError::Unavailable(format!(
-                "the overlay slot of the {} session is taken ({err}); \
-                 close the open overlay and try again",
-                self.terminal.name
-            ))
-        } else {
-            PresentError::Failed(format!("overlay open failed: {err}"))
-        })
-    }
 }
 
 impl<R: Runner> Presenter for TerminalPresenter<R> {
@@ -367,7 +317,10 @@ impl<R: Runner> Presenter for TerminalPresenter<R> {
             )));
         }
 
-        match self.open_overlay(&file) {
+        match self.open_overlay(
+            &["--html".into(), file.to_string_lossy().into_owned()],
+            PANEL_SIZE_PERCENT,
+        ) {
             Ok(id) => {
                 if let Err(e) = fs::write(dir.join(ID_FILE), &id) {
                     let _ = fs::remove_dir_all(&dir);
