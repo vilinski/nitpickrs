@@ -1,6 +1,7 @@
 # Live review: a conversation on the open page
 
-Status: steps 1 to 6 are done (2027-01-01, branch `live-review` here; step 6 is not committed, branch `live-review` in `bb-plugins`). Next: step 7.
+Status: all steps are done (2027-01-02). The release is open: see "Order of the release".
+Branches: `live-review` here and in `bb-plugins`, `feat/nitpickrs-live-review` in `vilinski/skills`.
 Base: nitpickrs 0.5.0 (`master` at `e59dfdc`), plugin nitpickrs 0.4.0 in `vilinski/skills`.
 
 ## What the owner said
@@ -249,9 +250,50 @@ revrs (comprehensive, then final) found 1 major and 10 minor defects. 10 are fix
 if the window reloads in the moment between the reply of the server and the opening, the page opens only at the next call.
 No round reviewed the last 2 fixes: the second address of the same plan, and the repeated confirmation.
 
+### Results of step 7 (2027-01-02)
+
+The README, its picture of the review page, the skill and the `ExitPlanMode` hook follow the live review.
+
+Rules that the build added:
+
+- The hook reviews the plan file of Claude Code (`planFilePath` in the input of the hook), not a copy in a temporary folder.
+  Claude edits this file, so the open page shows each edit. Without this path, the hook does nothing.
+- The old hook passed `--timeout`. With the live review this is a usage error, and the old hook then shows no page and no message.
+  So nitpickrs and the plugin must be released together.
+- If the review ends without approval or fails, the hook returns `ask`. Without it, Claude Code in auto mode approves the plan by itself.
+- `dismissed` with messages stops the tool call, so Claude gets the messages. The page then opens again at the next `ExitPlanMode`.
+- The line of a message in the plan must have only the words of the user after the name.
+  The old skill told the agent to add the label of a diagram node. With a label in front of the words, the server returned the message again.
+  Now the agent names the node in its reply.
+- While the page of the hook is open, Claude only edits the plan file. The skill told it to run `nitpickrs --version` first.
+  In plan mode, Claude Code asks for permission to run it, and the page hid this question. The first trial of the owner stopped there.
+- Claude Code stops a hook together with all its descendants. This killed the server, and the page lost its connection.
+  Now a short process starts the server and ends, so the server is not in the process tree of the agent. A test kills this tree.
+- In code mode, a script of Claude stops after 10 minutes, also while `ExitPlanMode` waits for the hook.
+  So the hook ends after 8 minutes there, and Claude calls again. Each such call costs 1 model call.
+  The hook knows such a call by its id, which starts with `repl_`. This is not documented.
+- The hook has a limit of 1 day, because the page has no countdown.
+
+Checked with Claude Code 2.1.358 in a background session of agterm, with a script on the page as the user:
+message, edit of the plan, update of the open page, approval, and a page that closed without approval.
+The server survived the end of the hook. A page without any input stayed open for 40 seconds.
+
+revrs (profile `focused`) found 5 minor defects in the texts and the hook. All are fixed. No round reviewed these fixes.
+
+A second round of revrs (profile `focused`) checked the fixes after the trial of the owner and found 8 minor defects. 7 are fixed, no round reviewed them.
+1 is open: if another call already waits for the plan, the hook returns `ask`, and the open page can hide this question.
+
+### Order of the release
+
+1. Release nitpickrs 0.6.0. Change the version in `Cargo.toml` and the tag in the install command of the README.
+2. Merge the skill, which names version 0.6.0, and the release pull request of its plugin.
+3. Merge the bb plugin.
+
+Until step 2, the installed plugin 0.4.0 does not work with nitpickrs 0.6.0. Do both on the same day.
+
 ### Not checked yet
 
-- The process of the server survives the end of the call in Codex and in the hook.
+- The process of the server survives the end of the call in Codex.
 - Real key presses in a selected session. The session of the trial was in the background, and its keys came from a script.
 - The same overlay options in ngterm. `ngtermctl` is not installed on this Mac.
 
@@ -282,4 +324,4 @@ No round reviewed the last 2 fixes: the second address of the same plan, and the
    - The tool returns at `noted`, `reviewed` or `dismissed`. Its description tells the agent to edit the plan and to call the tool again after `noted`.
    - The page stays open between the calls. The plugin opens each URL only 1 time.
    - bb stops a host call after 30 minutes. End the wait before that and tell the agent to call the tool again. The messages stay in the server.
-7. Update the README, the skill and the `ExitPlanMode` hook. Release only when the owner says so.
+7. Done: update the README, the skill and the `ExitPlanMode` hook. See "Results of step 7". Release only when the owner says so.

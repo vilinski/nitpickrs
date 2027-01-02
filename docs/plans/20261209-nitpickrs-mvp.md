@@ -4,7 +4,6 @@ Status: version 0.5.0 is released (tag `v0.5.0`). Steps 1, 3, 4, 5 and 7 are don
 
 Not checked:
 - ngterm on a real ngterm. Only the name table and the unit tests cover it.
-- The `ExitPlanMode` hook from start to end: Claude Code leaves plan mode, the review page opens, and the notes come back to Claude.
 
 ## Goal
 One small Rust binary that a coding agent calls to ask a human something, or to get a human

@@ -112,6 +112,37 @@ fn a_second_call_fails_and_a_stopped_call_loses_nothing() {
     assert_eq!(out["notes"][0]["note"], "kept");
 }
 
+/// The process ids of all descendants of a process.
+fn descendants(pid: u32) -> Vec<u32> {
+    let out = Command::new("pgrep")
+        .args(["-P", &pid.to_string()])
+        .output()
+        .unwrap();
+    let children = String::from_utf8(out.stdout).unwrap();
+    let children = children.lines().map(|l| l.parse().unwrap());
+    children
+        .flat_map(|c| [vec![c], descendants(c)].concat())
+        .collect()
+}
+
+/// Claude Code stops a hook together with all its descendants.
+#[test]
+fn the_server_survives_when_the_agent_kills_the_process_tree_of_the_call() {
+    let r = Review::new();
+    let mut call = r.call();
+    r.agent("waits");
+    for pid in descendants(call.id()) {
+        let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+    }
+    call.kill().unwrap();
+    call.wait().unwrap();
+    r.agent("works");
+    r.note("1", "kept");
+    let (code, out, error) = end(r.call());
+    assert_eq!(code, 0, "{error}");
+    assert_eq!(out["notes"][0]["note"], "kept");
+}
+
 #[test]
 fn a_call_that_stops_before_it_reads_the_reply_loses_nothing() {
     let r = Review::new();

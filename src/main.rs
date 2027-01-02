@@ -79,6 +79,9 @@ enum Cmd {
         /// The caller shows the page
         #[arg(long)]
         http: bool,
+        /// This process is the server. Without it, the process starts the server and ends
+        #[arg(long)]
+        detached: bool,
     },
 }
 
@@ -160,7 +163,16 @@ fn print(printed: &Printed) -> io::Result<()> {
 /// Runs a command, prints its output and returns the exit code.
 fn run(cmd: Cmd) -> Result<u8, Failure> {
     let outcome = match cmd {
-        Cmd::ServeReview { file, http } => {
+        Cmd::ServeReview {
+            file,
+            http,
+            detached,
+        } => {
+            if !detached {
+                return live::detach(&file, http)
+                    .map(|()| 0)
+                    .map_err(|e| Failure::file(&file, e));
+            }
             let terminal = if http {
                 None
             } else {

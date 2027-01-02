@@ -1,7 +1,7 @@
 //! The live review: the page stays open while the agent edits the plan.
 //!
 //! The agent runs `nitpickrs review FILE` again and again. The first call starts a server as a
-//! separate process, which opens the overlay. With `--http` the caller opens the page instead. Each call ends when the user commits messages,
+//! separate process outside of the process tree of the agent, which opens the overlay. With `--http` the caller opens the page instead. Each call ends when the user commits messages,
 //! approves the plan or closes the page. The server lives until a call got the end of the review, and
 //! at most 10 minutes after this end.
 //!
@@ -19,7 +19,7 @@ mod screen;
 mod server;
 mod state;
 
-pub use client::review;
+pub use client::{detach, review};
 pub use server::serve;
 
 /// What a call prints, and its exit code.

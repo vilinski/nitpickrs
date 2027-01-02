@@ -87,7 +87,26 @@ fn busy() -> PresentError {
     PresentError::Failed("another call already waits for the notes on this plan".into())
 }
 
-/// Starts the server as a process of its own and waits until its page is open. With `http`, the
+/// Starts the server process and returns at once.
+///
+/// The caller is a short process between the call of the agent and the server. When it ends, the
+/// server has no parent in the process tree of the agent. So an agent that kills a call with all
+/// its descendants does not kill the server.
+///
+/// # Errors
+///
+/// Returns an error when the process cannot start. The server prints its own errors on stdout.
+pub fn detach(plan: &Path, http: bool) -> io::Result<()> {
+    // The server inherits the pipe for its first line.
+    Command::new(std::env::current_exe()?)
+        .args(["serve-review", "--detached"])
+        .args(http.then_some("--http"))
+        .arg(plan)
+        .spawn()
+        .map(drop)
+}
+
+/// Starts the server through [`detach`] and waits until its page is open. With `http`, the
 /// caller opens the page later.
 fn start(plan: &Path, http: bool) -> Result<(), PresentError> {
     let failed =
@@ -108,6 +127,7 @@ fn start(plan: &Path, http: bool) -> Result<(), PresentError> {
             .read_line(&mut line)
             .map_err(failed)?;
     }
+    child.wait().map_err(failed)?;
     match serde_json::from_str(&line) {
         Ok(Started::Ready) => Ok(()),
         Ok(Started::Unavailable(text)) => Err(PresentError::Unavailable(text)),

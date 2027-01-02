@@ -10,13 +10,13 @@ The agent opens a dialog in the terminal overlay and gets your response as one l
 - [Ask a question](#ask-a-question) with `nitpickrs ask`.
   Choose an option, add a note, or do both.
 - [Review a plan](#review-a-plan) with `nitpickrs review`.
-  Attach notes to Markdown blocks or selected text.
-  You can also comment on nodes and edges in Mermaid diagrams.
-- [Clean the plan](#keep-the-discussion-in-the-plan) with `nitpickrs clean` after the last review.
+  Discuss the plan with the agent on a page that stays open.
+  Write messages on Markdown blocks, on selected text, or on nodes and edges in Mermaid diagrams.
+- [Clean the plan](#keep-the-discussion-in-the-plan) with `nitpickrs clean` after the approval.
 
-In this example, you ask who will monitor the rollout and suggest a 24-hour session limit on the Redis node.
+In this example, the agent did what you wrote about the Redis node, and it has your question about the rollout.
 
-<img src="docs/screenshots/review.png" width="680" alt="Dark review dialog with a rollout note and a draft note on the Redis node in a Mermaid diagram.">
+<img src="docs/screenshots/review.png" width="680" alt="Dark review page with a resolved discussion below a Mermaid diagram and a new message below the rollout.">
 
 ## Requirements
 
@@ -81,6 +81,22 @@ To send only a note, click the selected option to clear it.
 The option ID uses the lowercase letters and digits of the label.
 Each group of other characters between them becomes one hyphen.
 For example, `C++ / Rust!` becomes `c-rust`.
+
+### The time
+
+`--timeout SECS` sets the countdown of the question. The default is 90 seconds.
+
+Click the time to pause it.
+Click it again to continue with the same time left.
+Typing in the answer restarts the countdown.
+On a page with several questions, selecting an option restarts it too.
+A round lasts at most 600 seconds or the value of `--timeout`, whichever is longer.
+Pauses can last as long as you need and do not count toward this limit.
+A separate shell timeout can still stop the command.
+
+If time runs out while you write, the terminal gives you 30 seconds to reopen the page with your text.
+Choose Yes to start a new round.
+If you choose No or do not respond, the command returns `timeout`.
 
 ### Context, diagrams and pictures
 
@@ -162,10 +178,55 @@ A question without a selected option gives an empty list.
 nitpickrs review plan.md
 ```
 
-When you send both notes in the screenshot, the agent receives this JSON on one line.
+The page opens and stays open until the end of the review.
+
+1. Click a block, click a diagram node or select text.
+   A field opens directly below it.
+2. Write a message and press Enter.
+   Shift+Enter starts a new line.
+3. The agent gets the message, edits the plan and answers.
+   The page shows each edit at once and keeps your place and your text.
+4. Answer the agent in the field below its discussion, or press **Approve** in the top bar.
+
+| Key | Effect |
+|---|---|
+| Enter | Sends the message |
+| Shift+Enter | Starts a new line |
+| Cmd+Enter or Ctrl+Enter | Approves the plan |
+| Escape | Closes Preview or the field. Without them, it closes the page without approval |
+
+Escape in a field below a block deletes the text that you did not send.
+Escape in the field of a discussion keeps it.
+
+You can approve when the plan contains all your messages, and each discussion is resolved and ends with a reply of the agent.
+The page tells you what is missing.
+If you press Escape to close the page while a message is not sent or the agent does not have it, the page asks for a second Escape.
+
+The top bar shows what the agent does:
+
+| Line | Meaning |
+|---|---|
+| The agent waits for your messages | A command waits. |
+| The agent works | The agent edits the plan. Your new messages wait until it takes them. |
+| The agent is silent | No command waited for more than 2 minutes. Your messages stay on the page. |
+
+The page has no time limit.
+
+### The calls of the agent
+
+The agent runs the same command again and again.
+Each call ends with 1 of these results:
+
+| Output | Meaning | What the agent does |
+|---|---|---|
+| `{"status":"noted","notes":[...]}` | You sent messages. The page is open. | It edits the plan and runs the command again. |
+| `{"status":"reviewed","notes":[]}` | You approved the plan. | It runs `nitpickrs clean`. |
+| `{"status":"dismissed"}` | You closed the page without approval. `notes` has the messages that the plan does not contain, if there are any. | It does not open the review again on its own. |
+
+For the message on the Redis node in the picture, the agent received this JSON on one line.
 
 ```json
-{"status":"reviewed","notes":[{"at":"h2:Rollout/p1","quote":"Enable Redis on Friday.","note":"Who will monitor the rollout?"},{"at":"h2:Sign in/diagram1/node:C","quote":"Redis","note":"Set a 24-hour expiry on each session."}]}
+{"status":"noted","notes":[{"at":"h2:Sign in/diagram1/node:C","quote":"Redis","note":"Set a 24-hour expiry on each session."}]}
 ```
 
 `at` identifies the part of the plan that you commented on.
@@ -175,44 +236,30 @@ The suffix `diagram1/node:C` points to node C in the first diagram under “Sign
 `quote` contains the text you commented on.
 For a Mermaid node or a labeled edge, it contains the label.
 
-A timeline period uses its position and time label.
-A Gantt task uses its ID.
+A timeline period uses its position and time label, for example `diagram1/node:1:Week 1`.
+A Gantt task uses its ID, for example `diagram2/node:plan`.
 Give a task an explicit ID to keep its address when you reorder tasks.
 
-```json
-{"status":"reviewed","notes":[{"at":"diagram1/node:1:Week 1","quote":"Week 1 Collect feedback","note":"Who collects it?"},{"at":"diagram2/node:plan","quote":"Plan","note":"Allow two days."}]}
-```
+A message counts as done when the plan contains its exact words.
+If the plan does not contain them at the next call, that call returns the message again with `"again": true`.
+If the plan still does not contain them at the call after that, the message stays on the page with a warning.
+A message with this warning does not stop the approval.
 
-| Option | Default | Meaning |
-|---|---|---|
-| `--timeout SECS` | 600 | The countdown in seconds. The page sends your notes shortly before it ends |
-| `--idle SECS` | 240 | The page sends your notes and closes after this time without input |
-
-`nitpickrs ask` has `--timeout SECS` with a default of 90 seconds.
-
-Click the time to pause all timers.
-Click it again to continue with the same time left.
-Typing in the answer or changing a note restarts the countdown.
-On an `ask` page with several questions, selecting an option restarts it too.
-A round lasts at most 600 seconds or the value of `--timeout`, whichever is longer.
-Pauses can last as long as you need and do not count toward this limit.
-A separate shell timeout can still stop the command.
-
-If time runs out while you write, the terminal gives you 30 seconds to reopen the page with your text.
-Choose Yes to start a new round.
-If you choose No or do not respond, the command returns `timeout`.
-The review result includes your notes.
+A small server process on 127.0.0.1 holds the page and the messages between the calls.
+So you can write while the agent works, and a stopped call loses no message.
+Only 1 call can wait for a plan in a terminal session.
+Another session and `--http` each open their own review of the same plan.
 
 ## Keep the discussion in the plan
 
-Each review returns only the new notes.
-The agent edits the Markdown file between reviews.
+The agent writes your messages and its replies into the Markdown file.
 The review page never writes to the file.
 
 Put each discussion after the relevant paragraph, list, table or diagram.
 Leave a blank line before and after each discussion.
 Start the markers and the quote lines in column 1.
 Use one line per message.
+The agent writes your exact words after `> 💬 You · `, because the review looks for them in the plan.
 Keep the icons and translate the names if necessary.
 
 ```markdown
@@ -236,12 +283,12 @@ Keep backups for 30 days.
 - **🟢 Resolved** shows one line.
   Click the summary to expand or collapse a discussion.
   This changes only the view.
-- **Reply** opens a note on the discussion.
-  Expand a resolved discussion to see the button.
+- The field at the end of a discussion sends a reply.
+  Expand a resolved discussion to see the field.
   In the result, `at` is the address of the discussion, for example `h2:Storage/d1`.
   The agent adds your reply to that discussion and opens it again if necessary.
 - **Preview** shows the final plan without discussions and marked deletions.
-  Clear the checkbox or press Escape to return to the same notes and draft.
+  Clear the checkbox or press Escape to return to the discussions and your started text.
 
 To replace words, put `<!-- nitpickrs:delete -->` immediately after the old words in double tildes.
 Keep the deletion on one line.
@@ -251,7 +298,7 @@ Cleanup also removes the space between the old and new words.
 If a marked deletion fills a list item, heading or text line, cleanup removes that line.
 Ordinary quotes, author strikethroughs and code examples stay in the plan.
 
-After you accept the plan and the agent resolves all discussions, run this command.
+After the approval, the agent runs this command.
 
 ```sh
 nitpickrs clean plan.md
@@ -280,9 +327,14 @@ nitpickrs: page http://127.0.0.1:<port>/<token>/
 
 Open this address in a browser or in a web view.
 The JSON on stdout and the exit codes stay the same.
+The token is random, and each address has a new one.
+The server refuses a request with another token or another `Host`, so open the address as it is printed.
+A link in a question or a plan opens in a new tab.
+After the end, the page takes no more input and tells you that you can close it.
+No terminal session gets the status `blocked`.
 
-- The token is random, and each run has a new one.
-  The server refuses a request with another token or another `Host`, so open the address as it is printed.
+For `ask`:
+
 - Open the address in only 1 place at a time.
   Each open copy has its own countdown, and the first copy that sends a result ends the command.
   A forgotten copy can end the command while you write in another one.
@@ -290,24 +342,36 @@ The JSON on stdout and the exit codes stay the same.
   Only Send, Escape or the end of the time on the open page ends the command.
   If nobody opens the page, or if you close or leave it before that, the page sends nothing.
   The command then waits until the caller stops it.
-- A link in a plan opens in a new tab, so the page keeps your notes.
-- After the result, the page takes no more input and tells you that you can close it.
 - There is no dialog to reopen the page.
-  If time runs out, the command returns `timeout` at once, and `review` includes your notes.
-- No terminal session gets the status `blocked`.
+  If time runs out, the command returns `timeout` at once.
+
+For `review`:
+
+- Each call prints a new address until the review is over, but the page stays open between the calls.
+  Open a new address only if the page is not open.
+- Each address works for 1 request.
+  A second request for the same address ends the review with `dismissed`, because somebody else can have the page.
+- You can reload the page.
+- The review ends with `dismissed` about 5 seconds after you close the page.
+  This can take 10 minutes if the browser stopped the page in the background.
+- If nobody opens the page and no call waits for 10 minutes, the server ends.
+  The next call starts a new review.
 
 ## Result
 
 | Exit code | Status | Meaning |
 |---|---|---|
-| 0 | `answered`, `reviewed` | You sent an answer or your notes |
+| 0 | `answered` | You sent an answer |
+| 0 | `noted` | You sent messages on the plan. The page stays open |
+| 0 | `reviewed` | You approved the plan |
 | 0 | `cleaned` | The plan has no review marks left |
-| 2 | `dismissed` | You closed the page |
-| 4 | `timeout` | No answer in time. `review` adds the notes that you wrote until then |
+| 2 | `dismissed` | You closed the page. `review` adds the messages that the plan does not contain |
+| 4 | `timeout` | No answer to `ask` in time |
 | 3 | | No session of agterm or ngterm, or with `--http` the server cannot start. The message is on stderr |
 | 1 | | An error, for example an input file with the wrong format |
 
-While a page is open in the terminal, the session has the status `blocked`, so the sidebar of the terminal shows that the agent waits for you.
+While `ask` or `review` waits for you in the terminal, the session has the status `blocked`, so the sidebar of the terminal shows that the agent waits.
+While the agent works on the plan, the review page stays open without this status.
 
 ## Development
 
