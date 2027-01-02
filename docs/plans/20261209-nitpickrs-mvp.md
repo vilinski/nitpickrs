@@ -1,6 +1,6 @@
 # nitpickrs: interactive dialogs and annotation for coding agents
 
-Status: version 0.5.0 is released (tag `v0.5.0`). Steps 1, 3, 4, 5 and 7 are done. Step 6 is open: its HTTP presenter is done in this repository, the plugin is not. Origin: brainstorm 2026-12-09.
+Status: version 0.6.0 is released (tag `v0.6.0`). All steps are done. The bb plugin of step 6 is in the local repository `bb-plugins`. Origin: brainstorm 2026-12-09.
 
 Not checked:
 - ngterm on a real ngterm. Only the name table and the unit tests cover it.

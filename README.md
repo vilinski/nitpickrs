@@ -30,7 +30,7 @@ In this example, the agent did what you wrote about the Redis node, and it has y
 ```sh
 cargo install \
   --git https://github.com/vilinski/nitpickrs \
-  --tag v0.5.0 \
+  --tag v0.6.0 \
   --locked
 ```
 

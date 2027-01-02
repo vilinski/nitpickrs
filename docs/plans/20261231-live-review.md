@@ -1,6 +1,6 @@
 # Live review: a conversation on the open page
 
-Status: all steps are done (2027-01-02). The release is open: see "Order of the release".
+Status: all steps are done and released as 0.6.0 (2027-01-02).
 Branches: `live-review` here and in `bb-plugins`, `feat/nitpickrs-live-review` in `vilinski/skills`.
 Base: nitpickrs 0.5.0 (`master` at `e59dfdc`), plugin nitpickrs 0.4.0 in `vilinski/skills`.
 
